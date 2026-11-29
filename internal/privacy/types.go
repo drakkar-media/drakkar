@@ -1,6 +1,6 @@
 // Package privacy implements selective privacy routing for Usenet/NNTP and
-// NZB indexer HTTP traffic: Direct, SOCKS5, or an in-process userspace
-// WireGuard tunnel. No other Drakkar traffic (Plex/Jellyfin/metadata/local)
+// NZB indexer HTTP traffic: Direct, SOCKS5, or an in-process WireGuard
+// tunnel (kernel TUN interface, see package wireguard). No other Drakkar traffic (Plex/Jellyfin/metadata/local)
 // is ever routed through this package.
 package privacy
 

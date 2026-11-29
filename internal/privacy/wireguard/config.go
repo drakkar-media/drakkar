@@ -1,7 +1,8 @@
-// Package wireguard provides a provider-agnostic parser/validator for
-// standard WireGuard .conf files and an in-process userspace tunnel built
-// on golang.zx2c4.com/wireguard's netstack TUN, so Drakkar never needs a
-// separate VPN container or host routing-table changes.
+// Package wireguard parses and validates standard WireGuard .conf files and
+// runs a tunnel inside the Drakkar process: wireguard-go does the
+// encryption in userspace over a kernel TUN interface (needs NET_ADMIN and
+// /dev/net/tun). Only sockets bound to that interface use it, through a
+// per-tunnel routing table, so the container's normal routes are unchanged.
 package wireguard
 
 import (
@@ -18,7 +19,7 @@ import (
 type Peer struct {
 	PublicKeyHex        string
 	PresharedKeyHex     string // empty if not present
-	Endpoint            string // host:port, already resolved-format
+	Endpoint            string // host:port; a hostname is resolved when the tunnel starts
 	AllowedIPs          []netip.Prefix
 	PersistentKeepalive int
 }

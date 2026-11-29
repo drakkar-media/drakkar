@@ -12,9 +12,11 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/vishvananda/netlink"
 	"golang.org/x/crypto/curve25519"
 	wgconn "golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
@@ -235,5 +237,44 @@ func TestKeyToHexRoundTrip(t *testing.T) {
 	}
 	if _, err := hex.DecodeString(hexKey); err != nil {
 		t.Fatalf("not valid hex: %v", err)
+	}
+}
+
+// Reload starts the new tunnel before closing the old one; with a fixed
+// interface name the second start failed with EBUSY. Main-table routes must
+// also stay untouched by a narrower-than-/0 AllowedIPs.
+func TestTunnelOverlappingStartsAndPolicyRouting(t *testing.T) {
+	if !canCreateRealTUN(t) {
+		t.Skip("skipping: this environment cannot create a real TUN device (needs NET_ADMIN + /dev/net/tun)")
+	}
+	priv, pub := genKeypair(t)
+	confText := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.20.0.2/32\n\n[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/1, 128.0.0.0/1\nEndpoint = localhost:1\n", priv, pub)
+	cfg, err := ParseConfig(confText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := Start(cfg)
+	if err != nil {
+		t.Fatalf("first start (hostname endpoint must resolve): %v", err)
+	}
+	defer first.Close()
+	second, err := Start(cfg)
+	if err != nil {
+		t.Fatalf("second start while the first runs: %v", err)
+	}
+	defer second.Close()
+	if first.linkName == second.linkName {
+		t.Fatalf("tunnels share interface %s", first.linkName)
+	}
+	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range routes {
+		if r.LinkIndex != 0 {
+			if l, err := netlink.LinkByIndex(r.LinkIndex); err == nil && strings.HasPrefix(l.Attrs().Name, linkPrefix) {
+				t.Fatalf("tunnel route leaked into the main table: %+v", r)
+			}
+		}
 	}
 }

@@ -8,7 +8,9 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -17,18 +19,23 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
-// linkName is the fixed interface name Drakkar's WireGuard tunnel is
-// created under. A single, well-known name is fine since exactly one
-// tunnel exists per process (privacy.Manager holds at most one Tunnel).
-const linkName = "drakkarwg0"
+// Each tunnel gets its own interface name and routing table: Reload (and
+// Test Connection) start the new tunnel while the old one still runs, and a
+// fixed name made that fail with EBUSY, so an active WireGuard config could
+// never be changed or re-tested.
+var tunnelSeq atomic.Uint32
 
-// wgRouteMetric is deliberately very high so the interface's AllowedIPs
-// route is never selected for ordinary, unbound outbound traffic -- it
-// only matters to a socket that explicitly binds itself to linkName (see
-// DialContext), whose FIB lookup is restricted to routes via that device
-// regardless of metric. This is what keeps Plex/DB/local/other Drakkar
-// traffic on the normal default route even with an AllowedIPs of 0.0.0.0/0.
-const wgRouteMetric = 999999
+const (
+	linkPrefix = "drakkarwg"
+	// tableBase: AllowedIPs routes live in a per-tunnel routing table that
+	// only sockets bound to the tunnel interface consult (ip rule "oif
+	// <link> lookup <table>"). They used to go into the main table, where
+	// any prefix narrower than /0 (0.0.0.0/1 + 128.0.0.0/1, a LAN /24, ::/0
+	// as the only IPv6 default) captured ordinary container traffic --
+	// including WireGuard's own UDP packets to the endpoint.
+	tableBase = 51820
+	rulePrio  = 10000
+)
 
 // Tunnel is a live WireGuard device bound to a real kernel TUN interface --
 // wireguard-go still performs the encryption/handshake entirely in
@@ -49,9 +56,15 @@ const wgRouteMetric = 999999
 // WireGuard interface handles many concurrent connections over one tunnel
 // without issue, which is exactly what this real-TUN approach restores).
 type Tunnel struct {
-	dev      *device.Device
-	tunDev   tun.Device
-	linkName string
+	dev         *device.Device
+	tunDev      tun.Device
+	linkName    string
+	table       int
+	dialTimeout time.Duration
+	// dns resolves hostnames through the tunnel (the config's DNS=
+	// servers) so lookups for Usenet/indexer hosts don't leave via the
+	// container's normal resolver; nil uses the system resolver.
+	dns *net.Resolver
 }
 
 // Start brings up a real kernel TUN interface, configures it (address,
@@ -64,6 +77,20 @@ type Tunnel struct {
 // specifically for this). Returns a clear, actionable error if either is
 // unavailable rather than silently falling back to an unprotected route.
 func Start(cfg *Config) (*Tunnel, error) {
+	return StartWithTimeout(cfg, 15*time.Second)
+}
+
+// StartWithTimeout is Start with the dial timeout used for connections
+// through the tunnel (the WireGuard "connection timeout" setting).
+func StartWithTimeout(cfg *Config, dialTimeout time.Duration) (*Tunnel, error) {
+	seq := tunnelSeq.Add(1) % 1000
+	linkName := fmt.Sprintf("%s%d", linkPrefix, seq)
+	table := tableBase + int(seq)
+	resolved, err := resolveEndpoints(cfg)
+	if err != nil {
+		return nil, err
+	}
+	cfg = resolved
 	tunDev, err := tun.CreateTUN(linkName, cfg.MTU)
 	if err != nil {
 		return nil, fmt.Errorf("wireguard: create tun device (needs NET_ADMIN + /dev/net/tun): %w", err)
@@ -81,32 +108,73 @@ func Start(cfg *Config) (*Tunnel, error) {
 		dev.Close()
 		return nil, fmt.Errorf("wireguard: configure device: %w", err)
 	}
-	if err := configureLink(realName, cfg); err != nil {
+	if err := configureLink(realName, cfg, table); err != nil {
 		dev.Close()
-		_ = removeLink(realName)
+		removeRouting(realName, table)
 		return nil, fmt.Errorf("wireguard: configure interface: %w", err)
 	}
 	if err := dev.Up(); err != nil {
 		dev.Close()
-		_ = removeLink(realName)
+		removeRouting(realName, table)
 		return nil, fmt.Errorf("wireguard: bring device up: %w", err)
 	}
 
-	return &Tunnel{dev: dev, tunDev: tunDev, linkName: realName}, nil
+	t := &Tunnel{dev: dev, tunDev: tunDev, linkName: realName, table: table, dialTimeout: dialTimeout}
+	t.dns = tunnelResolver(t, cfg.DNS)
+	return t, nil
+}
+
+// resolveEndpoints returns a copy of cfg whose peer endpoints are IP:port.
+// The device only accepts literal addresses, so a hostname endpoint (what
+// most providers' configs use) failed to configure. IPv4 is preferred.
+func resolveEndpoints(cfg *Config) (*Config, error) {
+	out := *cfg
+	out.Peers = append([]Peer(nil), cfg.Peers...)
+	for i, p := range out.Peers {
+		host, port, err := net.SplitHostPort(p.Endpoint)
+		if err != nil || host == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(host); err == nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		cancel()
+		if err != nil || len(addrs) == 0 {
+			return nil, fmt.Errorf("wireguard: resolve endpoint %s: %v", host, err)
+		}
+		pick := addrs[0]
+		for _, a := range addrs {
+			if a.Unmap().Is4() {
+				pick = a.Unmap()
+				break
+			}
+		}
+		out.Peers[i].Endpoint = net.JoinHostPort(pick.String(), port)
+	}
+	return &out, nil
 }
 
 // configureLink assigns cfg.Address, sets the MTU, brings the link up, and
 // adds a wgRouteMetric-priority route for every peer's AllowedIPs -- all
 // via netlink directly (no shelling out to ip/wg-quick, which aren't
 // guaranteed present in a minimal container image).
-func configureLink(name string, cfg *Config) error {
+func configureLink(name string, cfg *Config, table int) error {
 	link, err := netlink.LinkByName(name)
 	if err != nil {
 		return fmt.Errorf("find link %s: %w", name, err)
 	}
+	skippedV6 := false
 	for _, addr := range cfg.Address {
 		nlAddr := &netlink.Addr{IPNet: prefixToIPNet(addr)}
 		if err := netlink.AddrAdd(link, nlAddr); err != nil {
+			// Docker networks without IPv6 refuse IPv6 addresses; a typical
+			// dual-stack provider config must still work over IPv4.
+			if addr.Addr().Is6() {
+				skippedV6 = true
+				continue
+			}
 			return fmt.Errorf("add address %s: %w", addr, err)
 		}
 	}
@@ -118,17 +186,51 @@ func configureLink(name string, cfg *Config) error {
 	}
 	for _, peer := range cfg.Peers {
 		for _, allowed := range peer.AllowedIPs {
+			if skippedV6 && allowed.Addr().Is6() {
+				continue
+			}
 			route := &netlink.Route{
 				LinkIndex: link.Attrs().Index,
 				Dst:       prefixToIPNet(allowed),
-				Priority:  wgRouteMetric,
+				Table:     table,
 			}
 			if err := netlink.RouteAdd(route); err != nil && !errors.Is(err, unix.EEXIST) {
 				return fmt.Errorf("add route for %s: %w", allowed, err)
 			}
 		}
 	}
+	// Only sockets bound to this interface use the table.
+	for _, family := range []int{unix.AF_INET, unix.AF_INET6} {
+		if family == unix.AF_INET6 && skippedV6 {
+			continue
+		}
+		rule := netlink.NewRule()
+		rule.Family = family
+		rule.OifName = name
+		rule.Table = table
+		rule.Priority = rulePrio
+		if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, unix.EEXIST) {
+			if family == unix.AF_INET6 {
+				continue // no IPv6 policy routing available
+			}
+			return fmt.Errorf("add routing rule: %w", err)
+		}
+	}
 	return nil
+}
+
+// removeRouting deletes the routing rules for name/table and the interface
+// (its routes go with it). Best effort.
+func removeRouting(name string, table int) {
+	for _, family := range []int{unix.AF_INET, unix.AF_INET6} {
+		rule := netlink.NewRule()
+		rule.Family = family
+		rule.OifName = name
+		rule.Table = table
+		rule.Priority = rulePrio
+		_ = netlink.RuleDel(rule)
+	}
+	_ = removeLink(name)
 }
 
 // removeLink deletes the interface if it still exists; used for best-effort
@@ -157,7 +259,7 @@ func (t *Tunnel) Close() {
 		return
 	}
 	t.dev.Close()
-	_ = removeLink(t.linkName)
+	removeRouting(t.linkName, t.table)
 }
 
 // DialContext satisfies privacy.ContextDialer. It dials via the ordinary
@@ -171,6 +273,8 @@ func (t *Tunnel) Close() {
 // down or unreachable, the dial fails outright.
 func (t *Tunnel) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	d := &net.Dialer{
+		Timeout:  t.dialTimeout,
+		Resolver: t.dns,
 		Control: func(_, _ string, c syscall.RawConn) error {
 			var sockErr error
 			if err := c.Control(func(fd uintptr) {
@@ -203,4 +307,31 @@ func uapiConfig(cfg *Config) string {
 		}
 	}
 	return b.String()
+}
+
+// tunnelResolver returns a resolver that sends queries to the config's DNS
+// servers over sockets bound to the tunnel interface, or nil (system
+// resolver) when the config lists none.
+func tunnelResolver(t *Tunnel, servers []netip.Addr) *net.Resolver {
+	if len(servers) == 0 {
+		return nil
+	}
+	var next atomic.Uint32
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			server := servers[int(next.Add(1))%len(servers)]
+			d := &net.Dialer{
+				Timeout: 5 * time.Second,
+				Control: func(_, _ string, c syscall.RawConn) error {
+					var sockErr error
+					if err := c.Control(func(fd uintptr) { sockErr = unix.BindToDevice(int(fd), t.linkName) }); err != nil {
+						return err
+					}
+					return sockErr
+				},
+			}
+			return d.DialContext(ctx, network, net.JoinHostPort(server.String(), "53"))
+		},
+	}
 }

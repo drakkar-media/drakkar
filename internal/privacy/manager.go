@@ -90,7 +90,11 @@ func buildState(cfg Config) *managerState {
 		if err != nil {
 			return &managerState{mode: ModeWireGuard, initErr: err, cfg: cfg}
 		}
-		tunnel, err := wireguard.Start(parsed)
+		timeout := 15 * time.Second
+		if cfg.WireGuardTimeoutSeconds > 0 {
+			timeout = time.Duration(cfg.WireGuardTimeoutSeconds) * time.Second
+		}
+		tunnel, err := wireguard.StartWithTimeout(parsed, timeout)
 		if err != nil {
 			return &managerState{mode: ModeWireGuard, initErr: err, wgConfig: parsed, cfg: cfg}
 		}
