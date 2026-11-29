@@ -29,6 +29,7 @@
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { runAction, confirmed } from '#lib/actions.js';
   import { debounce } from '#lib/debounce.js';
+  import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import { ACTIVE_STATES } from '#lib/itemStatus.js';
   import type { QueueItem, WorkQueueStatus } from '#lib/types.js';
 
@@ -51,6 +52,13 @@
     return Object.values(busy).some(Boolean);
   }
   let tab: 'queue' | 'backedoff' | 'history' = 'queue';
+
+  // The active tab lives in ?tab= so links (e.g. from the dashboard) and
+  // reloads land on the same view.
+  function setTab(next: typeof tab) {
+    tab = next;
+    setSearchParams({ tab: next === 'queue' ? null : next });
+  }
   let queuePage = 1;
   let backedOffPage = 1;
   let historyPage = 1;
@@ -349,6 +357,8 @@
   }
 
   onMount(() => {
+    const fromUrl = getSearchParam('tab');
+    if (fromUrl === 'backedoff' || fromUrl === 'history') tab = fromUrl;
     void load();
     const debouncedRefresh = debounce(() => void refreshItems(), 500);
     const unsub = subscribeEvents((event) => {
@@ -469,21 +479,27 @@
   </Button>
 </form>
 
-<div class="mb-3 mt-5 flex gap-1.5">
-  <button
-    class="min-h-9 rounded-md border border-border px-3.5 text-sm font-bold lowercase transition-colors {tab === 'queue' ? 'bg-primary border-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted'}"
-    on:click={() => (tab = 'queue')}
-  >queue</button>
-  <button
-    class="min-h-9 rounded-md border border-border px-3.5 text-sm font-bold lowercase transition-colors {tab === 'backedoff' ? 'bg-primary border-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted'}"
-    on:click={() => (tab = 'backedoff')}
-  >
-    backed off{#if backedOffItems.length} ({backedOffItems.length}){/if}
-  </button>
-  <button
-    class="min-h-9 rounded-md border border-border px-3.5 text-sm font-bold lowercase transition-colors {tab === 'history' ? 'bg-primary border-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted'}"
-    on:click={() => (tab = 'history')}
-  >history</button>
+<div class="mb-3 mt-5 flex gap-1.5" role="tablist" aria-label="Download views">
+  {#each [
+    { id: 'queue', label: 'Queue', count: queueItems.length },
+    { id: 'backedoff', label: 'Backed off', count: backedOffItems.length },
+    { id: 'history', label: 'History', count: failedItems.length ? failedItems.length : 0 }
+  ] as t (t.id)}
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === t.id}
+      class="inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3.5 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 {tab === t.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-transparent text-muted-foreground hover:bg-muted'}"
+      on:click={() => setTab(t.id as typeof tab)}
+    >
+      {t.label}
+      {#if t.id === 'history' && t.count}
+        <span class="rounded-full bg-status-failed/20 px-1.5 text-[11px] text-status-failed" title="Failed items">{t.count}</span>
+      {:else if t.id !== 'history' && t.count}
+        <span class="rounded-full bg-muted-foreground/15 px-1.5 text-[11px] tabular-nums">{t.count}</span>
+      {/if}
+    </button>
+  {/each}
 </div>
 
 <Panel

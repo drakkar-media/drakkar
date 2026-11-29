@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Displays the home dashboard: an auto-advancing hero carousel of trending
-   * movies/TV, system status tiles (cache sizes, FUSE mount) and integration
-   * health chips, and media rows for recently-added and trending content.
+   * Displays the home dashboard: an auto-advancing hero carousel, a live
+   * strip (streams, downloads, failures, upcoming releases), integration
+   * problems, and media rows for recently-added and trending content.
    *
    * Refreshes on SSE events (debounced) and falls back to a 2-minute
    * visibility-gated poll if an event is missed.
@@ -10,10 +10,10 @@
   import { onMount } from 'svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import Activity from '@lucide/svelte/icons/activity';
-  import Database from '@lucide/svelte/icons/database';
-  import Layers from '@lucide/svelte/icons/layers';
-  import HardDrive from '@lucide/svelte/icons/hard-drive';
+  import Play from '@lucide/svelte/icons/play';
+  import Download from '@lucide/svelte/icons/download';
+  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+  import CalendarDays from '@lucide/svelte/icons/calendar-days';
   import CheckCircle from '@lucide/svelte/icons/check-circle';
   import AlertCircle from '@lucide/svelte/icons/alert-circle';
   import MediaRow from '#lib/components/MediaRow.svelte';
@@ -22,7 +22,8 @@
   import { api, subscribeEvents } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
-  import { bytes as fmt, errorMessage } from '#lib/format.js';
+  import { errorMessage } from '#lib/format.js';
+  import { ACTIVE_STATES } from '#lib/itemStatus.js';
   import { debounce } from '#lib/debounce.js';
   import type { DashboardHome, LibraryItem, PrivacyStatus, Status } from '#lib/types.js';
 
@@ -33,12 +34,45 @@
   let heroIndex = 0;
   let heroTimer: number;
   let heroCarouselKey = '';
+  // Live strip; null until loaded so a failed call shows "—" instead of 0.
+  let live: { streams: number; downloading: number; failed: number | string; upcoming: number } | null = null;
+  // /api/queue returns at most this many finished rows.
+  const QUEUE_HISTORY_CAP = 200;
+
+  async function loadLive() {
+    const today = new Date();
+    const inAWeek = new Date(today.getTime() + 7 * 86_400_000);
+    const month = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const months = [...new Set([month(today), month(inAWeek)])];
+    const [streams, queue, ...cal] = await Promise.all([
+      api.streams().catch(() => null),
+      api.queue().catch(() => null),
+      ...months.map((m) => api.releaseCalendar(m).catch(() => null))
+    ]);
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const upcoming = cal.flatMap((c) => c?.entries ?? []).filter((e) => {
+      const t = Date.parse(e.releaseDate);
+      return !e.available && t >= startOfToday && t <= inAWeek.getTime();
+    });
+    live = {
+      streams: streams?.sessions?.length ?? 0,
+      downloading: (queue?.items ?? []).filter((i) => ACTIVE_STATES.includes(i.state)).length,
+      failed: (() => {
+        const items = queue?.items ?? [];
+        const n = items.filter((i) => i.state === 'failed').length;
+        const finished = items.filter((i) => i.state === 'failed' || i.state === 'available').length;
+        return finished >= QUEUE_HISTORY_CAP ? `${n}+` : n;
+      })(),
+      upcoming: upcoming.length
+    };
+  }
 
   async function loadAll() {
     // Only the first load shows the loading state; background refreshes keep
     // the current content on screen.
     if (!home) loading = true;
     try {
+      void loadLive();
       const [dashboard, appStatus] = await Promise.all([api.dashboardHome(), api.status()]);
       home = dashboard;
       status = appStatus;
@@ -171,70 +205,47 @@
 {/if}
 
 <div class="flex flex-col gap-6">
-  <!-- System status tiles -->
-  {#if status}
-    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-      <div class="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-card/80 p-3.5 text-primary">
-        <HardDrive size={14} />
-        <div>
-          <div class="mb-0.5 text-[11px] font-semibold text-muted-foreground">Disk Cache</div>
-          <div class="text-[13px] font-bold text-foreground">{fmt(status.diskCacheLimitBytes)} limit</div>
+  <!-- Live strip -->
+  <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+    {#each [
+      { href: '/vfs', label: 'Streaming now', value: live?.streams, icon: Play, alert: false },
+      { href: '/downloads', label: 'Downloading', value: live?.downloading, icon: Download, alert: false },
+      { href: '/downloads?tab=history', label: 'Failed downloads', value: live?.failed, icon: AlertTriangle, alert: !!live?.failed && live.failed !== 0 },
+      { href: '/calendar', label: 'Airing this week', value: live?.upcoming, icon: CalendarDays, alert: false }
+    ] as tile (tile.href + tile.label)}
+      <a href={tile.href} class="flex items-center gap-3 rounded-xl border bg-card/80 p-3.5 no-underline outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 {tile.alert ? 'border-status-failed/30' : 'border-white/[0.07]'}">
+        <svelte:component this={tile.icon} size={16} class={tile.alert ? 'text-status-failed' : 'text-primary'} aria-hidden="true" />
+        <div class="min-w-0">
+          <div class="font-mono text-lg font-bold leading-none tabular-nums {tile.alert ? 'text-status-failed' : 'text-foreground'}">{tile.value ?? '—'}</div>
+          <div class="mt-1 truncate text-[11px] font-semibold text-muted-foreground">{tile.label}</div>
         </div>
-      </div>
-      <div class="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-card/80 p-3.5 text-primary">
-        <Layers size={14} />
-        <div>
-          <div class="mb-0.5 text-[11px] font-semibold text-muted-foreground">Read-ahead</div>
-          <div class="text-[13px] font-bold text-foreground">{fmt(status.readAheadLimitBytes)}</div>
-        </div>
-      </div>
-      <div class="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-card/80 p-3.5 text-primary">
-        <Database size={14} />
-        <div>
-          <div class="mb-0.5 text-[11px] font-semibold text-muted-foreground">Hot Cache</div>
-          <div class="text-[13px] font-bold text-foreground">{fmt(status.memoryHotCacheBytes)}</div>
-        </div>
-      </div>
-      <div class="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-card/80 p-3.5 text-primary">
-        <Activity size={14} />
-        <div>
-          <div class="mb-0.5 text-[11px] font-semibold text-muted-foreground">FUSE Mount</div>
-          <div class="max-w-[120px] truncate text-[11px] font-bold text-foreground">{status.fuseMountPath || '—'}</div>
-        </div>
-      </div>
-    </div>
+      </a>
+    {/each}
+  </div>
 
-    <!-- Integration health -->
+  {#if status}
+    <!-- Integration problems (everything healthy collapses to one chip) -->
     {#if integrations}
+      {@const problems = Object.entries(integrations).filter(([name, info]) => name !== 'subtitleProviders' && typeof info === 'object' && info !== null && !Array.isArray(info) && 'enabled' in info && info.enabled && !info.configured).map(([name]) => name)}
+      {@const privacyProblem = !!privacyStatus && privacyStatus.mode !== 'direct' && privacyStatus.status !== 'connected'}
       <div class="flex flex-wrap gap-2">
-        {#each Object.entries(integrations) as [name, info]}
-          {#if name !== 'subtitleProviders' && typeof info === 'object' && info !== null && !Array.isArray(info) && 'enabled' in info && info.enabled}
-            <div class="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-card/70 px-3 py-1.5 text-xs font-semibold {!info.enabled ? 'opacity-50' : ''}">
-              <svelte:component
-                this={info.enabled && info.configured ? CheckCircle : AlertCircle}
-                size={12}
-                class={info.enabled && info.configured ? 'text-status-available' : 'text-status-warning'}
-              />
-              <span>{name}</span>
-              <span class="text-[11px] {info.enabled && info.configured ? 'text-status-available' : 'text-muted-foreground'}">
-                {!info.enabled ? 'off' : info.configured ? 'ok' : 'not configured'}
-              </span>
-            </div>
-          {/if}
+        {#each problems as name}
+          <a href="/settings" class="flex items-center gap-1.5 rounded-xl border border-status-warning/30 bg-card/70 px-3 py-1.5 text-xs font-semibold no-underline">
+            <AlertCircle size={12} class="text-status-warning" aria-hidden="true" />
+            <span>{name}</span><span class="text-[11px] text-muted-foreground">not configured</span>
+          </a>
         {/each}
-        {#if privacyStatus}
-          {@const privacyOk = privacyStatus.mode === 'direct' || privacyStatus.status === 'connected'}
-          <div class="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-card/70 px-3 py-1.5 text-xs font-semibold {privacyStatus.status === 'error' ? 'opacity-50' : ''}">
-            <svelte:component
-              this={privacyOk ? CheckCircle : AlertCircle}
-              size={12}
-              class={privacyOk ? 'text-status-available' : 'text-status-warning'}
-            />
-            <span>privacy</span>
-            <span class="text-[11px] {privacyOk ? 'text-status-available' : 'text-muted-foreground'}">
-              {privacyStatus.mode}{privacyStatus.mode !== 'direct' ? ` · ${privacyStatus.status}` : ''}
-            </span>
-          </div>
+        {#if privacyProblem && privacyStatus}
+          <a href="/settings?tab=privacy" class="flex items-center gap-1.5 rounded-xl border border-status-warning/30 bg-card/70 px-3 py-1.5 text-xs font-semibold no-underline">
+            <AlertCircle size={12} class="text-status-warning" aria-hidden="true" />
+            <span>privacy routing</span><span class="text-[11px] text-muted-foreground">{privacyStatus.mode} · {privacyStatus.status}</span>
+          </a>
+        {/if}
+        {#if problems.length === 0 && !privacyProblem}
+          <a href="/services" class="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-card/70 px-3 py-1.5 text-xs font-semibold text-muted-foreground no-underline hover:text-foreground">
+            <CheckCircle size={12} class="text-status-available" aria-hidden="true" />
+            All services OK{privacyStatus && privacyStatus.mode !== 'direct' ? ` · ${privacyStatus.mode} connected` : ''}
+          </a>
         {/if}
       </div>
     {/if}

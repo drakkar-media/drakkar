@@ -33,6 +33,10 @@
   function metaLine(item: LibraryItem): string {
     const bits: string[] = [];
     if (item.year) bits.push(String(item.year));
+    if ((item.newEpisodes ?? 0) > 1) {
+      bits.push(`${item.newEpisodes} new episodes`);
+      return bits.join(' · ');
+    }
     const ep = episodeCode(item);
     if (ep) bits.push(ep);
     return bits.join(' · ');

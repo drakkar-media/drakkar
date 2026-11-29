@@ -144,7 +144,10 @@ type MediaCard struct {
 	MissingCount      int       `json:"missingCount"`
 	SeasonNumber      int       `json:"seasonNumber,omitempty"`
 	EpisodeNumber     int       `json:"episodeNumber,omitempty"`
-	TVShowID          int64     `json:"-"`
+	// NewEpisodes is set on a recently-added card that stands for several
+	// recently added episodes of the same show (the card is the newest one).
+	NewEpisodes int   `json:"newEpisodes,omitempty"`
+	TVShowID    int64 `json:"-"`
 }
 
 // DashboardHome is the payload for the home/dashboard view: a hero item plus
@@ -849,8 +852,8 @@ func (s *Service) Dashboard(ctx context.Context) (DashboardHome, error) {
 	return out, nil
 }
 
-// recentlyAdded returns the 40 most recently published library items for the
-// dashboard's "recently added" rail. The source union covers two distinct
+// recentlyAdded returns the most recently published library items for the
+// dashboard's "recently added" rail, one card per show. The source union covers two distinct
 // ways an item becomes available: a symlink_publications row (movies and
 // individually-published episodes) or, for season-pack downloads that never
 // get an individual symlink, the library_items row itself. seen deduplicates
@@ -869,6 +872,14 @@ func (s *Service) Dashboard(ctx context.Context) (DashboardHome, error) {
 // reflects something genuinely happening to this item right now, so only
 // those states are passed through here; anything else is blanked so the
 // frontend falls back to its availability-based status instead.
+const (
+	// recentlyAddedCards is the rail length; recentlyAddedScanRows is how
+	// many recent publications are read to fill it once episodes of the same
+	// show are folded into one card.
+	recentlyAddedCards    = 40
+	recentlyAddedScanRows = 400
+)
+
 func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 	rows, err := s.db.SQL.QueryContext(ctx, `
 		select
@@ -894,7 +905,8 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 			coalesce(tv.backdrop_url, ''),
 			src.created_at,
 			coalesce(e.season_number, 0),
-			coalesce(e.episode_number, 0)
+			coalesce(e.episode_number, 0),
+			coalesce(tv.id, 0)
 		from (
 		    -- Movies and specific episode symlinks (exclude S00E00 whole-show placeholders)
 		    select sp2.created_at, sp2.library_item_id
@@ -925,7 +937,7 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 		left join tv_shows tv on tv.id = e.tv_show_id
 		where li.available = true
 		order by src.created_at desc
-		limit 40`)
+		limit $1`, recentlyAddedScanRows)
 	if err != nil {
 		return nil, err
 	}
@@ -933,6 +945,7 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 
 	var out []MediaCard
 	seen := map[int64]struct{}{}
+	showCard := map[int64]int{}
 	for rows.Next() {
 		var (
 			item          MediaCard
@@ -976,6 +989,7 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 			&createdAt,
 			&item.SeasonNumber,
 			&item.EpisodeNumber,
+			&item.TVShowID,
 		); err != nil {
 			return nil, err
 		}
@@ -983,6 +997,23 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 			continue
 		}
 		seen[item.ID] = struct{}{}
+		// One card per show: later (older) episodes of a show already on
+		// the rail only raise that card's count.
+		if item.TVShowID != 0 {
+			if idx, ok := showCard[item.TVShowID]; ok {
+				if out[idx].NewEpisodes == 0 {
+					out[idx].NewEpisodes = 1
+				}
+				out[idx].NewEpisodes++
+				continue
+			}
+		}
+		if len(out) >= recentlyAddedCards {
+			continue
+		}
+		if item.TVShowID != 0 {
+			showCard[item.TVShowID] = len(out)
+		}
 		if selected.Valid {
 			value := selected.Int64
 			item.SelectedReleaseID = &value

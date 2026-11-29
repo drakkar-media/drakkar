@@ -8,6 +8,7 @@
    * displayed directory's mount state.
    */
   import { onMount } from 'svelte';
+  import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import Folder from '@lucide/svelte/icons/folder';
   import File from '@lucide/svelte/icons/file';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -46,6 +47,7 @@
 
   async function browse(path: string) {
     loading = true;
+    setSearchParams({ path: path === '/' ? null : path });
     try {
       const [listing, nextMetrics, nextStreams] = await Promise.all([
         api.vfs(path),
@@ -125,7 +127,7 @@
 
   onMount(() => {
     void api.status().then((st) => { if (st.fuseMountPath) mountPath = st.fuseMountPath; }).catch(() => {});
-    void browse('/');
+    void browse(getSearchParam('path') || '/');
   });
 </script>
 

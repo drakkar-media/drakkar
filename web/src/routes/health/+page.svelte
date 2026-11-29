@@ -13,6 +13,7 @@
    * corresponding in-flight flag and trigger a debounced reload.
    */
   import { onMount } from 'svelte';
+  import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import HeartPulse from '@lucide/svelte/icons/heart-pulse';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -97,6 +98,7 @@
 
   async function setFilter(f: typeof filter) {
     filter = f;
+    setSearchParams({ filter: f === 'all' ? null : f });
     page = 0;
     await loadEntries();
   }
@@ -174,6 +176,8 @@
   $: pageEnd = Math.min((page + 1) * PAGE_SIZE, entriesPage.total);
 
   onMount(() => {
+    const f = getSearchParam('filter');
+    if (f === 'broken' || f === 'unchecked') filter = f;
     void load();
     const debouncedLoad = debounce(() => void load(), 500);
     return subscribeEvents((event) => {

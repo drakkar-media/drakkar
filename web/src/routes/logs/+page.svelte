@@ -10,6 +10,7 @@
    * re-trigger; see inline comments below for why this shape was chosen.
    */
   import { onMount } from 'svelte';
+  import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import Download from '@lucide/svelte/icons/download';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
@@ -105,6 +106,7 @@
 
   function changeLevel() {
     page = 1;
+    setSearchParams({ level: levelFilter === 'all' ? null : levelFilter });
     void load();
   }
 
@@ -114,6 +116,8 @@
   }
 
   onMount(() => {
+    levelFilter = getSearchParam('level') ?? 'all';
+    term = getSearchParam('q') ?? '';
     void load();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void load();
@@ -143,7 +147,7 @@
 <div class="mb-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto]">
   <div class="flex h-11 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
     <Search size={14} />
-    <input bind:value={term} placeholder="Search this page — time, service, request IDs…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" />
+    <input bind:value={term} on:change={() => setSearchParams({ q: term.trim() || null })} placeholder="Search this page — time, service, request IDs…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" />
   </div>
   <Select.Root type="single" bind:value={levelFilter} onValueChange={changeLevel}>
     <Select.Trigger class="!h-11 w-full">

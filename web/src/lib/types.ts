@@ -255,6 +255,8 @@ export type LibraryItem = {
   missingCount?: number;
   seasonNumber?: number;
   episodeNumber?: number;
+  /** On a recently-added card: how many new episodes of this show it stands for. */
+  newEpisodes?: number;
 };
 
 export type LibraryPage = {

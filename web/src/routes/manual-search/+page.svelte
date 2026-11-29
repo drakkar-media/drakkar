@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setSearchParams } from '#lib/urlState.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   /**
    * Provides free-text NZBHydra2 search outside the normal candidate pipeline.
@@ -43,9 +44,7 @@
       scoredWith = r.profileName ?? '';
       lastQuery = query.trim();
       searched = true;
-      const url = new URL(window.location.href);
-      url.searchParams.set('q', lastQuery);
-      history.replaceState(history.state, '', url);
+      setSearchParams({ q: lastQuery });
     } catch (e) { toastError(errorMessage(e)); }
     finally { loading = false; }
   }

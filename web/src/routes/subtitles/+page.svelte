@@ -11,6 +11,7 @@
    * navigating to a different page.
    */
   import { onMount } from 'svelte';
+  import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import SearchCheck from '@lucide/svelte/icons/search-check';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -69,6 +70,7 @@
 
   function applyFilters() {
     page = 1;
+    setSearchParams({ q: search.trim() || null, type: mediaType === 'all' ? null : mediaType, missing: missingOnly ? '1' : null });
     void load();
   }
 
@@ -130,6 +132,10 @@
   }
 
   onMount(() => {
+    search = getSearchParam('q') ?? '';
+    const type = getSearchParam('type');
+    if (type === 'movie' || type === 'episode') mediaType = type;
+    missingOnly = getSearchParam('missing') === '1';
     void load();
     const debouncedLoad = debounce(() => void load(), 500);
     const unsub = subscribeEvents(() => {
