@@ -674,6 +674,9 @@ func enrichFileByNameFromPar2(ctx context.Context, files []ImportedNZBFile, file
 		}()
 	}
 	wg.Wait()
+	// An NZB file can stand in for one real name only: the size match used
+	// to alias every similar-sized descriptor to the same first file.
+	aliasedFrom := map[string]bool{}
 	for _, descs := range allDescs {
 		for _, d := range descs {
 			if d.FileName == "" || d.FileLength > math.MaxInt64 {
@@ -696,6 +699,9 @@ func enrichFileByNameFromPar2(ctx context.Context, files []ImportedNZBFile, file
 				if _, exists := fileByName[d.FileName]; exists {
 					break
 				}
+				if aliasedFrom[f.FileName] {
+					continue
+				}
 				diff := f.FileSizeBytes - fl
 				if diff < 0 {
 					diff = -diff
@@ -705,6 +711,7 @@ func enrichFileByNameFromPar2(ctx context.Context, files []ImportedNZBFile, file
 					aliased.FileName = d.FileName
 					aliased.FileSizeBytes = fl
 					fileByName[d.FileName] = aliased
+					aliasedFrom[f.FileName] = true
 				}
 			}
 		}

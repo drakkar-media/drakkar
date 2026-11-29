@@ -325,6 +325,7 @@ func (db *DB) CreateImportedNZBIfAbsent(ctx context.Context, imported ImportedNZ
 	if err != nil {
 		return QueueSnapshot{}, false, err
 	}
+	imported = deobfuscateImportedFiles(ctx, imported, db.SegmentFetcher)
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	tx, err := db.SQL.BeginTx(ctx, nil)
@@ -442,6 +443,7 @@ func (db *DB) AttachImportedNZBToLibraryItem(ctx context.Context, libraryItemID 
 	if err != nil {
 		return QueueSnapshot{}, err
 	}
+	imported = deobfuscateImportedFiles(ctx, imported, db.SegmentFetcher)
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	tx, err := db.SQL.BeginTx(ctx, nil)
@@ -568,6 +570,7 @@ func (db *DB) ImportSelectedReleaseNZB(ctx context.Context, selectedReleaseID in
 	if err != nil {
 		return QueueSnapshot{}, err
 	}
+	imported = deobfuscateImportedFiles(ctx, imported, db.SegmentFetcher)
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)

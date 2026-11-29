@@ -11,7 +11,9 @@ func TestIndexerStatsRecordAndList(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 	name := "stats-test-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	t.Cleanup(func() { _, _ = db.SQL.ExecContext(context.Background(), `delete from indexer_daily_stats where indexer_name = $1`, name) })
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from indexer_daily_stats where indexer_name = $1`, name)
+	})
 	tx, err := db.SQL.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

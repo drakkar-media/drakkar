@@ -33,6 +33,7 @@ var (
 // authoritative sizes — no repair, no disk writes.
 type FileDesc struct {
 	FileID     [16]byte
+	Hash16k    [16]byte // MD5 of the file's first 16 KB (whole file if shorter)
 	FileName   string
 	FileLength uint64
 }
@@ -74,6 +75,7 @@ func parseFileDescBody(body []byte) (FileDesc, bool) {
 	}
 	var fd FileDesc
 	copy(fd.FileID[:], body[:16])
+	copy(fd.Hash16k[:], body[32:48])
 	fd.FileLength = binary.LittleEndian.Uint64(body[48:56])
 	if len(body) > 56 {
 		raw := body[56:]
