@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Subtitle Profiles tab: named subtitle language preference sets. */
   import { onMount } from 'svelte';
   import Plus from '@lucide/svelte/icons/plus';
@@ -37,7 +38,7 @@
       }
       editingSubtitleProfile = null;
       toastSuccess('Saved');
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
     finally { spSaving = false; }
   }
 

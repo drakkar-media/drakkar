@@ -15,7 +15,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import * as Select from '#lib/components/ui/select/index.js';
   import { api } from '#lib/api.js';
-  import { bytes } from '#lib/format.js';
+  import { bytes, errorMessage } from '#lib/format.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { copyToClipboard } from '#lib/clipboard.js';
   import { runAction, confirmed } from '#lib/actions.js';
@@ -96,7 +96,7 @@
       blStats = stats;
     } catch (e) {
       if (token !== blLoadToken) return;
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       if (token === blLoadToken) blLoading = false;
     }
@@ -132,7 +132,7 @@
       toastSuccess('Blocklist item cleared');
       await loadBlocklist();
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy(`clear-blocklist-${id}`, false);
     }
@@ -147,7 +147,7 @@
       blPage = 1;
       await loadBlocklist();
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy('clear-all-blocklist', false);
     }
@@ -163,7 +163,7 @@
       blPage = 1;
       await loadBlocklist();
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy(`clear-blocklist-reason-${reason}`, false);
     }
@@ -174,7 +174,7 @@
       await copyToClipboard(key);
       toastSuccess('Blocklist key copied');
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 
@@ -229,7 +229,7 @@
       blPage = 1;
       await loadBlocklist();
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy('save-blocklist-entry', false);
     }
@@ -638,7 +638,7 @@
     border-radius: 10px;
     border: 1px solid color-mix(in oklch, var(--primary) 40%, transparent);
     background: color-mix(in oklch, var(--primary) 10%, transparent);
-    color: var(--primary);
+    color: color-mix(in oklch, var(--primary), white 40%);
     font-size: 12px;
     font-family: 'JetBrains Mono', monospace;
     cursor: pointer;
@@ -782,4 +782,11 @@
   @media (max-width: 900px) {
     .result-grid { grid-template-columns: 1fr; }
   }
+
+  /* restored: still used by this tab */
+  .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: var(--muted-foreground); cursor: pointer; transition: background 0.1s, color 0.1s; }
+  .bl-editor { display: grid; gap: 12px; margin-bottom: 18px; padding: 14px; border-radius: 16px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); }
+  .maint-list { display: grid; gap: 10px; margin-bottom: 14px; }
+  .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .mono { font-family: 'JetBrains Mono', monospace; }
 </style>

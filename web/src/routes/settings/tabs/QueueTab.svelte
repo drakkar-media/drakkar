@@ -143,4 +143,8 @@
   .rule-label { color: var(--muted-foreground); font-size: 13px; }
 
   .empty { color: var(--muted-foreground); padding: 12px 0; }
+
+  /* restored: still used by this tab */
+  .kv-list { display: grid; gap: 12px; }
+  .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
 </style>

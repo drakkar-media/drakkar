@@ -136,7 +136,7 @@
   .hardlink-icon { font-size: 1.8rem; flex-shrink: 0; }
   .hardlink-box strong { display: block; font-size: 14px; margin-bottom: 6px; }
   .hardlink-box p { margin: 0 0 8px; font-size: 13px; color: var(--muted-foreground); line-height: 1.6; }
-  .hardlink-box em { color: var(--primary); font-style: normal; font-weight: 600; }
+  .hardlink-box em { color: color-mix(in oklch, var(--primary), white 40%); font-style: normal; font-weight: 600; }
 
   .naming-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .naming-label { font-size: 12px; color: var(--muted-foreground); min-width: 120px; flex-shrink: 0; }
@@ -147,11 +147,18 @@
     background: hsl(0 0% 100% / 0.05);
     font-size: 12px;
     font-family: 'JetBrains Mono', monospace;
-    color: var(--primary);
+    color: var(--foreground);
   }
   .naming-example {
     font-size: 12px;
     color: var(--muted-foreground);
     padding-left: 130px;
   }
+
+  /* restored: still used by this tab */
+  .mono { font-family: 'JetBrains Mono', monospace; }
+  .root-folders { display: grid; gap: 10px; }
+  .hardlink-box { display: flex; gap: 14px; padding: 14px; border-radius: 14px; border: 1px solid color-mix(in oklch, var(--primary) 20%, transparent); background: color-mix(in oklch, var(--primary) 6%, transparent); }
+  .naming-section { display: grid; gap: 10px; }
+  .config-hint { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid hsl(38 96% 55% / 0.2); background: hsl(38 96% 55% / 0.08); color: hsl(38 100% 72%); font-size: 12px; }
 </style>

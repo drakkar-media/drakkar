@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Indexers tab: indexer search settings (shared settings draft), per-indexer
    * reliability stats, and per-indexer score policies (saved on their own). */
   import { onMount } from 'svelte';
@@ -49,7 +50,7 @@
       }
       editingPolicy = null;
       toastSuccess('Saved');
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
     finally { ipSaving = false; }
   }
 
@@ -137,7 +138,7 @@
               <td class="py-1.5 pr-4 font-medium">{st.indexer}</td>
               <td class="py-1.5 pr-4 font-mono">{st.grabs}</td>
               <td class="py-1.5 pr-4 font-mono">{st.failures}</td>
-              <td class="py-1.5 font-mono" style={st.grabs >= 10 && st.successRate < 0.85 ? 'color: hsl(var(--status-failed))' : undefined}>
+              <td class="py-1.5 font-mono" class:text-status-failed={st.grabs >= 10 && st.successRate < 0.85}>
                 {Math.round(st.successRate * 100)}%{st.grabs < 10 ? ' (few grabs)' : ''}
               </td>
             </tr>

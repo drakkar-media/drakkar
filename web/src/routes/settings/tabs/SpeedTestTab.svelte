@@ -68,4 +68,7 @@
 
   .muted { color: var(--muted-foreground); }
   .empty { color: var(--muted-foreground); padding: 12px 0; }
+
+  /* restored: still used by this tab */
+  .kv-list { display: grid; gap: 12px; }
 </style>

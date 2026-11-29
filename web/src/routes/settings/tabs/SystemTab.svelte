@@ -95,4 +95,7 @@
   .int-info span   { display: block; margin-top: 3px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
 
   .empty { color: var(--muted-foreground); padding: 12px 0; }
+
+  /* restored: still used by this tab */
+  .kv-list { display: grid; gap: 12px; }
 </style>

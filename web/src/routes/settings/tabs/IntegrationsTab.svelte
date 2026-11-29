@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Integrations tab: NZBHydra2, Seerr (plus webhook setup), metadata keys,
    * subtitle providers, the disabled SABnzbd endpoint, and probe results.
    * Every field binds to the page's shared settings draft. */
@@ -30,7 +31,7 @@
       webhookCopied = true;
       setTimeout(() => { webhookCopied = false; }, 2000);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 
@@ -40,7 +41,7 @@
       const result = await api.createApiToken('seerr-webhook');
       webhookToken = result.token;
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       webhookTokenCreating = false;
     }
@@ -53,7 +54,7 @@
       webhookTokenCopied = true;
       setTimeout(() => { webhookTokenCopied = false; }, 2000);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 
@@ -82,7 +83,7 @@
         if (sabCopiedField === field) sabCopiedField = null;
       }, 2000);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 </script>
@@ -532,4 +533,9 @@
   }
 
   .empty { color: var(--muted-foreground); padding: 12px 0; }
+
+  /* restored: still used by this tab */
+  .sub-provider { margin-top: 14px; padding: 12px 14px; border: 1px solid hsl(0 0% 100% / 0.06); border-radius: 12px; background: hsl(0 0% 100% / 0.02); }
+  .toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--muted-foreground); }
+  .webhook-setup { margin-top: 18px; padding: 14px 16px; border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 12px; background: hsl(0 0% 100% / 0.03); }
 </style>

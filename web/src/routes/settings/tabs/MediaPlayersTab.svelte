@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Media Players tab: Plex (with PIN sign-in) and Jellyfin, edited in the
    * page's shared settings draft. */
   import { onDestroy } from 'svelte';
@@ -42,7 +43,7 @@
           }
         } catch { /* retry next tick */ }
       }, 3000);
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
   }
 
   function cancelPlexOAuth() {
@@ -94,7 +95,7 @@
             const r = await api.plexTest();
             if (r.ok) toastSuccess(`Plex connected: ${r.serverName} (${r.libraries?.length ?? 0} libraries)`);
             else toastError(r.error ?? 'Plex connection failed');
-          } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+          } catch (e) { toastError(errorMessage(e)); }
           finally { setBusy('plex-test', false); }
         }} disabled={settingsDirty || isBusy('plex-test')}>
           <Wrench size={16} /> Test Connection
@@ -102,7 +103,7 @@
         <Button kind="secondary" on:click={async () => {
           setBusy('plex-refresh', true);
           try { await api.plexRefresh(); toastSuccess('Plex library scan triggered'); }
-          catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+          catch (e) { toastError(errorMessage(e)); }
           finally { setBusy('plex-refresh', false); }
         }} disabled={isBusy('plex-refresh')}>
           <RefreshCw size={16} /> Refresh Libraries
@@ -130,7 +131,7 @@
             const r = await api.jellyfinTest();
             if (r.ok) toastSuccess(`Jellyfin connected: ${r.serverName} v${r.version}`);
             else toastError(r.error ?? 'Jellyfin connection failed');
-          } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+          } catch (e) { toastError(errorMessage(e)); }
           finally { setBusy('jellyfin-test', false); }
         }} disabled={settingsDirty || isBusy('jellyfin-test')}>
           <Wrench size={16} /> Test Connection
@@ -138,7 +139,7 @@
         <Button kind="secondary" on:click={async () => {
           setBusy('jellyfin-refresh', true);
           try { await api.jellyfinRefresh(); toastSuccess('Jellyfin library scan triggered'); }
-          catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+          catch (e) { toastError(errorMessage(e)); }
           finally { setBusy('jellyfin-refresh', false); }
         }} disabled={isBusy('jellyfin-refresh')}>
           <RefreshCw size={16} /> Refresh Libraries
@@ -159,4 +160,8 @@
   .plex-oauth-hint { font-size: 12px; color: var(--muted-foreground); }
   .plex-cancel-btn { height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
   .plex-cancel-btn:hover { background: hsl(0 0% 100% / 0.08); }
+
+  /* restored: still used by this tab */
+  .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .plex-token-row { display: flex; gap: 10px; align-items: center; }
 </style>

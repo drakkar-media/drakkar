@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Central settings console. Each tab lives in its own component under
    * ./tabs; this page owns only what tabs share: the tab rail, the settings
@@ -22,6 +23,7 @@
    * mounted (hidden) so switching tabs never drops in-progress edits.
    */
   import { beforeNavigate, goto } from '$app/navigation';
+  import { setSearchParams } from '#lib/urlState.js';
   import { onMount } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Wrench from '@lucide/svelte/icons/wrench';
@@ -71,11 +73,11 @@
   const tabGroups: { label: string; tabs: TabDef[] }[] = [
     { label: 'Sources', tabs: [
       { id: 'integrations',      label: 'Integrations',      short: 'Apps',      icon: PlugZap },
-      { id: 'providers',         label: 'Providers',         short: 'Feeds',     icon: Wifi },
+      { id: 'providers',         label: 'Providers',         short: 'Usenet',    icon: Wifi },
       { id: 'indexers',          label: 'Indexers',          short: 'Indexers',  icon: Search }
     ] },
     { label: 'Library', tabs: [
-      { id: 'library',           label: 'Library',           short: 'Names',     icon: Library },
+      { id: 'library',           label: 'Library',           short: 'Library',    icon: Library },
       { id: 'quality',           label: 'Quality',           short: 'Quality',   icon: SlidersHorizontal },
       { id: 'formats',           label: 'Custom Formats',    short: 'Formats',   icon: Star },
       { id: 'filtering',         label: 'Release Filtering', short: 'Filtering', icon: Ban },
@@ -86,7 +88,7 @@
       { id: 'rules',             label: 'Blocklist',         short: 'Blocklist', icon: ShieldAlert }
     ] },
     { label: 'System', tabs: [
-      { id: 'notifications',     label: 'Notifications',     short: 'Notify',    icon: Webhook },
+      { id: 'notifications',     label: 'Notifications',     short: 'Alerts',    icon: Webhook },
       { id: 'privacy',           label: 'Privacy Routing',   short: 'Privacy',   icon: ShieldCheck },
       { id: 'media-players',     label: 'Media Players',     short: 'Players',   icon: Tv },
       { id: 'speed-test',        label: 'Speed Test',        short: 'Speed',     icon: Gauge },
@@ -159,9 +161,7 @@
     activeTab = tab;
     if (!visited[tab]) visited = { ...visited, [tab]: true };
     if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', tab);
-    window.history.replaceState({}, '', url);
+    setSearchParams({ tab });
   }
 
   // Fills fields older settings files may lack, so the form always has
@@ -250,7 +250,7 @@
         // Non-fatal -- the exclusion-list picker falls back to manual entry.
       }
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       loading = false;
     }
@@ -268,7 +268,7 @@
       toastSuccess('Settings saved');
       api.getPrivacyStatus().then((s) => (privacyStatus = s)).catch(() => {});
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy('save-settings', false);
     }
@@ -281,7 +281,7 @@
       const ok = lastProbe.results.filter((r) => r.ok).length;
       toastSuccess(`Probes: ${ok}/${lastProbe.results.length} OK`);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy('probe-integrations', false);
     }
@@ -295,7 +295,7 @@
       policyBaseline = JSON.stringify(policySettings);
       toastSuccess('Queue policy saved');
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       setBusy('save-policies', false);
     }

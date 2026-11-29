@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Release Filtering tab: block/penalty rules by release group, title
    * pattern or regex, plus a title tester. */
   import { onMount } from 'svelte';
@@ -47,7 +48,7 @@
       }
       editingRule = null;
       toastSuccess('Saved');
-    } catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { toastError(errorMessage(err)); }
     finally { bfSaving = false; }
   }
 
@@ -69,7 +70,7 @@
     testResult = null;
     try {
       testResult = await api.testReleaseBlockRule(testTitle.trim(), testMediaType);
-    } catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { toastError(errorMessage(err)); }
     finally { testRunning = false; }
   }
 

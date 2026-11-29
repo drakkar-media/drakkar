@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Quality tab: quality profiles and per-tier quality definitions, each
    * saved through their own endpoints. The profile list is shared with the
    * page (the Library tab's default-profile pickers use it). */
@@ -37,7 +38,7 @@
       const editing = new Map(qualityDefs.filter((d) => qualityDefsDirty.has(d.id)).map((d) => [d.id, d]));
       qualityDefs = (qdRes.definitions ?? []).map((d) => editing.get(d.id) ?? d);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 
@@ -69,7 +70,7 @@
       profiles = pr.profiles ?? [];
       const found = profiles.find(p => p.name === saved.name);
       if (found) selectedProfile = { ...found };
-    } catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { toastError(errorMessage(err)); }
     finally { profileSaving = false; }
   }
 
@@ -98,7 +99,7 @@
       qualityDefsDirty.delete(d.id);
       qualityDefsDirty = new Set(qualityDefsDirty);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       qualityDefsSaving.delete(d.id);
       qualityDefsSaving = new Set(qualityDefsSaving);
@@ -413,7 +414,7 @@
 
   .ordered-list { display: grid; gap: 6px; }
   .ordered-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); }
-  .rank { min-width: 22px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--primary); }
+  .rank { min-width: 22px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: color-mix(in oklch, var(--primary), white 40%); }
   .ordered-value { flex: 1; font-size: 13px; font-family: 'JetBrains Mono', monospace; }
   .rank-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid hsl(0 0% 100% / 0.06); background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 12px; }
   .rank-btn:hover { background: hsl(0 0% 100% / 0.08); color: var(--foreground); }
@@ -439,4 +440,7 @@
   .qdef-shell { display: grid; gap: 20px; }
   :global(.qdef-table td) { padding: 6px 12px; }
   .qdef-input { width: 90px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
+
+  /* restored: still used by this tab */
+  .quality-sub-tabs { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: hsl(0 0% 100% / 0.04); border: 1px solid hsl(0 0% 100% / 0.06); width: fit-content; }
 </style>

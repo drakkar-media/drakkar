@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Custom Formats tab: user-defined title scoring rules, with JSON import. */
   import { onMount } from 'svelte';
   import Plus from '@lucide/svelte/icons/plus';
@@ -34,7 +35,7 @@
       cfImportOpen = false;
       cfImportJson = '';
       await loadCustomFormats();
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
     finally { cfImporting = false; }
   }
 
@@ -58,7 +59,7 @@
       }
       editingFormat = null;
       toastSuccess('Custom format saved');
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
     finally { cfSaving = false; }
   }
 

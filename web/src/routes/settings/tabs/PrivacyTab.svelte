@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /** Privacy Routing tab: direct / SOCKS5 / WireGuard routing for Usenet and
    * indexer traffic, edited in the page's shared settings draft. */
   import Wrench from '@lucide/svelte/icons/wrench';
@@ -158,7 +159,7 @@
             privacyTestResult = r;
             if (r.ok) toastSuccess('Privacy route reachable');
             else toastError(r.error ?? 'Privacy route test failed');
-          } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+          } catch (e) { toastError(errorMessage(e)); }
           finally { setBusy('privacy-test', false); }
         }} disabled={isBusy('privacy-test')}>
           <Wrench size={16} /> Test Connection
@@ -176,7 +177,7 @@
         {/if}
       </div>
       {#if privacyStatus?.status === 'error' && privacyStatus.error}
-        <p class="field-hint" style="color: hsl(var(--status-failed))">Route unavailable — Usenet and indexer traffic is blocked (never sent direct) until this is fixed: {privacyStatus.error}</p>
+        <p class="field-hint text-status-failed">Route unavailable — Usenet and indexer traffic is blocked (never sent direct) until this is fixed: {privacyStatus.error}</p>
       {/if}
     </div>
   {/if}
@@ -256,4 +257,8 @@
   .wg-summary-grid > div strong { display: block; font-size: 11px; margin-bottom: 4px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
   .wg-summary-grid > div span { display: block; font-size: 13px; word-break: break-all; }
   .editor-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+
+  /* restored: still used by this tab */
+  .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .mono { font-family: 'JetBrains Mono', monospace; }
 </style>

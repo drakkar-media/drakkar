@@ -148,4 +148,10 @@
   .add-btn:hover { border-color: color-mix(in oklch, var(--primary) 50%, transparent); color: var(--primary); }
 
   .empty { color: var(--muted-foreground); padding: 12px 0; }
+
+  /* restored: still used by this tab */
+  .toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--muted-foreground); }
+  .provider-forms { display: grid; gap: 16px; }
+  .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: var(--muted-foreground); cursor: pointer; transition: background 0.1s, color 0.1s; }
+  .add-btn { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 16px; border-radius: 10px; border: 1px dashed hsl(0 0% 100% / 0.15); background: transparent; color: var(--muted-foreground); font-size: 13px; cursor: pointer; width: 100%; justify-content: center; transition: border-color 0.15s, color 0.15s; }
 </style>
