@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -5816,7 +5817,21 @@ func (f *HTTPNZBFetcher) SetLocalHost(host string) {
 func (f *HTTPNZBFetcher) clientFor(indexerName, targetHost string) *http.Client {
 	if f.DirectClient != nil {
 		if host := f.localHost.Load(); host != nil && *host != "" && strings.EqualFold(*host, targetHost) {
-			return f.DirectClient
+			// Only NZBHydra2 itself is reached directly. Hydra can answer
+			// with a redirect to the real indexer; with the whole request
+			// on the direct client that hop went out over the real IP.
+			// Routing per request keeps every other host on the privacy
+			// route, redirects included.
+			if f.Client == nil {
+				return f.DirectClient
+			}
+			routed := *f.DirectClient
+			routed.Transport = hostRoutedTransport{
+				localHost: *host,
+				direct:    transportOf(f.DirectClient),
+				protected: transportOf(f.Client),
+			}
+			return &routed
 		}
 		if set := f.excludedIndexers.Load(); set != nil {
 			if _, excluded := (*set)[strings.ToLower(strings.TrimSpace(indexerName))]; excluded {
@@ -5825,6 +5840,27 @@ func (f *HTTPNZBFetcher) clientFor(indexerName, targetHost string) *http.Client 
 		}
 	}
 	return f.Client
+}
+
+// hostRoutedTransport sends requests for localHost over direct and every
+// other host over protected.
+type hostRoutedTransport struct {
+	localHost         string
+	direct, protected http.RoundTripper
+}
+
+func (t hostRoutedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if strings.EqualFold(req.URL.Host, t.localHost) {
+		return t.direct.RoundTrip(req)
+	}
+	return t.protected.RoundTrip(req)
+}
+
+func transportOf(c *http.Client) http.RoundTripper {
+	if c != nil && c.Transport != nil {
+		return c.Transport
+	}
+	return http.DefaultTransport
 }
 
 // nzbFetchInterval enforces a minimum gap between NZB downloads to prevent
@@ -5943,7 +5979,12 @@ func prepareNZBHTTPClient(base *http.Client) *http.Client {
 			copyRedirectHeader(req, prev, "Cache-Control")
 			copyRedirectHeader(req, prev, "Pragma")
 			if req.Header.Get("Referer") == "" {
-				req.Header.Set("Referer", prev.URL.String())
+				req.Header.Set("Referer", redirectReferer(prev.URL, req.URL))
+			} else if !strings.EqualFold(prev.URL.Host, req.URL.Host) {
+				// net/http copies the previous URL as Referer; across hosts
+				// that handed NZBHydra2's full link (with its API key) to
+				// the indexer.
+				req.Header.Set("Referer", redirectReferer(prev.URL, req.URL))
 			}
 		}
 		if prevRedirect != nil {
@@ -5955,6 +5996,15 @@ func prepareNZBHTTPClient(base *http.Client) *http.Client {
 		return nil
 	}
 	return base
+}
+
+// redirectReferer is the full previous URL for a same-host redirect and
+// only its origin for a cross-host one.
+func redirectReferer(prev, next *url.URL) string {
+	if strings.EqualFold(prev.Host, next.Host) {
+		return prev.String()
+	}
+	return prev.Scheme + "://" + prev.Host + "/"
 }
 
 func copyRedirectHeader(req, prev *http.Request, name string) {

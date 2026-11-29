@@ -2,6 +2,10 @@ package workflow
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,4 +92,44 @@ func TestSearchLibrarySkipsUnreleasedEpisodeUnlessForced(t *testing.T) {
 	if len(repo.searchApplied) == 0 {
 		t.Fatalf("a user-forced search must still query the indexers")
 	}
+}
+
+// An NZBHydra2 link that redirects to the real indexer: Hydra is reached
+// directly, the indexer hop must go over the protected route, and the
+// indexer must not receive Hydra's full URL as Referer.
+func TestNZBFetchRoutesHydraRedirectThroughProtectedClient(t *testing.T) {
+	var indexerReferer string
+	indexer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		indexerReferer = r.Header.Get("Referer")
+		_, _ = w.Write([]byte("<nzb/>"))
+	}))
+	defer indexer.Close()
+	hydra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, indexer.URL+"/get.nzb", http.StatusFound)
+	}))
+	defer hydra.Close()
+
+	var protectedHosts, directHosts []string
+	protected := &http.Client{Transport: recordingTransport{hosts: &protectedHosts}}
+	direct := &http.Client{Transport: recordingTransport{hosts: &directHosts}}
+	f := NewHTTPNZBFetcher(protected, direct)
+	hu, _ := url.Parse(hydra.URL)
+	iu, _ := url.Parse(indexer.URL)
+	f.SetLocalHost(hu.Host)
+	if _, _, err := f.Fetch(context.Background(), hydra.URL+"/getnzb/abc?apikey=secret", "hydra"); err != nil {
+		t.Fatal(err)
+	}
+	if len(directHosts) != 1 || directHosts[0] != hu.Host || len(protectedHosts) != 1 || protectedHosts[0] != iu.Host {
+		t.Fatalf("direct=%v protected=%v", directHosts, protectedHosts)
+	}
+	if strings.Contains(indexerReferer, "apikey") || strings.Contains(indexerReferer, "getnzb") {
+		t.Fatalf("indexer received Hydra's full URL as Referer: %q", indexerReferer)
+	}
+}
+
+type recordingTransport struct{ hosts *[]string }
+
+func (r recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	*r.hosts = append(*r.hosts, req.URL.Host)
+	return http.DefaultTransport.RoundTrip(req)
 }
