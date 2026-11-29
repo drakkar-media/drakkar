@@ -25,4 +25,3 @@ const (
 type ContextDialer interface {
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
-
