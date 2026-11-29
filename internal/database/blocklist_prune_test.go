@@ -22,7 +22,9 @@ func TestPruneExpiredBlocklistItemsKeepsActiveAndRecent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _, _ = db.SQL.ExecContext(context.Background(), `delete from blocklist_items where key like $1`, p+"%") })
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from blocklist_items where key like $1`, p+"%")
+	})
 	if _, err := db.PruneExpiredBlocklistItems(ctx, 30*24*time.Hour); err != nil {
 		t.Fatal(err)
 	}
