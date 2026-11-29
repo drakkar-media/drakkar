@@ -174,6 +174,8 @@
   onDestroy(() => window.clearTimeout(debounceTimer));
 </script>
 
+<a href="#main-content" class="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
+
 <Sidebar.Provider>
   <Sidebar.Root collapsible="icon">
     <Sidebar.Header>
@@ -192,7 +194,7 @@
               <Sidebar.MenuItem>
                 <Sidebar.MenuButton isActive={activeHrefs.has(item.href)} tooltipContent={item.label}>
                   {#snippet child({ props })}
-                    <a href={item.href} aria-label={item.label} {...props} data-active={activeHrefs.has(item.href) ? 'true' : undefined}>
+                    <a href={item.href} aria-label={item.label} aria-current={activeHrefs.has(item.href) ? 'page' : undefined} {...props} data-active={activeHrefs.has(item.href) ? 'true' : undefined}>
                       <svelte:component this={item.icon} />
                       <span class="truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
                     </a>
@@ -265,7 +267,7 @@
           <input
             bind:value={globalSearch}
             type="search"
-            placeholder="Search movies, shows..."
+            placeholder="Search movies & shows…"
             aria-label="Global search"
             role="combobox"
             aria-expanded={searchOpen}
@@ -356,16 +358,17 @@
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-[1760px] flex-1 px-4 py-2 pb-24 md:pb-8">
+    <main id="main-content" tabindex="-1" class="outline-none mx-auto w-full max-w-[1760px] flex-1 px-4 py-2 pb-24 md:pb-8">
       <slot />
     </main>
 
     <!-- Mobile bottom nav: 5 primary + More (opens the full sidebar sheet) -->
     <nav class="fixed inset-x-0 bottom-0 z-20 flex h-16 items-center justify-around border-t bg-background/95 backdrop-blur-md md:hidden" aria-label="Primary navigation">
       {#each mobilePrimaryItems as item}
-        <a href={item.href} class="relative flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50" class:text-primary={activeHrefs.has(item.href)} class:text-muted-foreground={!activeHrefs.has(item.href)} aria-label={item.label} title={item.label}>
-          <svelte:component this={item.icon} size={20} />
-          {#if activeHrefs.has(item.href)}<span class="absolute -bottom-0.5 size-1 rounded-full bg-primary"></span>{/if}
+        {@const active = activeHrefs.has(item.href)}
+        <a href={item.href} class="flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50" class:text-primary={active} class:text-muted-foreground={!active} aria-current={active ? 'page' : undefined}>
+          <svelte:component this={item.icon} size={20} aria-hidden="true" />
+          <span class="max-w-16 truncate">{item.label}</span>
         </a>
       {/each}
       <MobileMoreButton />

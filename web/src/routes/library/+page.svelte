@@ -259,6 +259,11 @@
         <PosterCard {item} />
       {/each}
     </div>
+    {#if totalPages > 1}
+      <div class="flex justify-center pt-2">
+        <Pagination page={currentPage} {totalPages} showFirstLast={false} label="Library pages" on:change={(e) => { void changePage(e.detail); window.scrollTo({ top: 0 }); }} />
+      </div>
+    {/if}
   {:else if loading}
     <div class="rounded-xl border border-border bg-white/[0.02] p-8 text-center text-sm text-muted-foreground">Loading library…</div>
   {:else}

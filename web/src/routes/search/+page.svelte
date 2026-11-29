@@ -12,12 +12,12 @@
   import PosterCard from '#lib/components/PosterCard.svelte';
   import { api } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
-  import { toastError } from '#lib/toast.js';
   import type { DiscoverMediaItem, DiscoverSearchResult, LibraryItem } from '#lib/types.js';
 
   let loading = true;
   let query = '';
   let activeQuery = '';
+  let loadError = '';
   let result: DiscoverSearchResult = { movies: [], tv: [] };
   // Guards against a slower earlier request's response landing after a
   // faster later one's and clobbering the newer results (e.g. typing
@@ -53,13 +53,14 @@
       return;
     }
     loading = true;
+    loadError = '';
     try {
       const data = await api.discoverSearch(query);
       if (token !== searchToken) return;
       result = data;
     } catch (error) {
       if (token !== searchToken) return;
-      toastError(error instanceof Error ? error.message : String(error));
+      loadError = error instanceof Error ? error.message : String(error);
       result = { movies: [], tv: [] };
     } finally {
       if (token === searchToken) loading = false;
@@ -89,13 +90,19 @@
 <div class="flex flex-col gap-5.5">
   <header>
     <h1>Search</h1>
-    <p class="mt-1.5 text-sm text-muted-foreground">{query ? `Metadata results for "${query}"` : 'Search movies and shows from top bar.'}</p>
+    <p class="mt-1.5 text-sm text-muted-foreground">{query ? `Metadata results for “${query}”` : 'Search movies and shows from the top bar.'}</p>
   </header>
 
   {#if loading}
     <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Searching…</div>
   {:else if !query}
-    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Type in top bar. Press Enter.</div>
+    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Type a title in the search box at the top and press Enter.</div>
+  {:else if loadError}
+    <div class="rounded-[20px] border border-destructive/30 bg-destructive/5 p-7 text-center">
+      <p class="font-medium text-foreground">Search is unavailable</p>
+      <p class="mt-1 text-sm text-muted-foreground">{loadError}</p>
+      <p class="mt-3 text-sm text-muted-foreground">Metadata search needs a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
+    </div>
   {:else}
     <section class="grid gap-3">
       <div class="flex items-center justify-between gap-3"><h2 class="m-0">Movies</h2><span class="text-sm text-muted-foreground">{result.movies.length}</span></div>

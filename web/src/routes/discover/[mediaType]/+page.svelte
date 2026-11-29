@@ -42,8 +42,11 @@
     };
   }
 
+  let loadError = '';
+
   async function loadInitial() {
     loading = true;
+    loadError = '';
     try {
       mediaType = page.params.mediaType === 'tv' ? 'tv' : 'movie';
       const result = await api.discoverList(mediaType, 1);
@@ -51,7 +54,7 @@
       currentPage = result.page;
       totalPages = result.totalPages;
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      loadError = error instanceof Error ? error.message : String(error);
       items = [];
       currentPage = 1;
       totalPages = 1;
@@ -111,11 +114,17 @@
       <h1 class="m-0">{mediaType === 'movie' ? 'Trending Movies' : 'Trending TV Shows'}</h1>
       <p class="mt-1.5 text-sm text-muted-foreground">Daily TMDB trending list with paging.</p>
     </div>
-    <a class="rounded-full border border-border px-3.5 py-2.5 text-xs font-bold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground" href="/dashboard">Back To Dashboard</a>
+    <a class="rounded-full border border-border px-3.5 py-2.5 text-xs font-bold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground" href="/dashboard">Back to dashboard</a>
   </header>
 
   {#if loading}
     <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Loading…</div>
+  {:else if loadError}
+    <div class="rounded-[20px] border border-destructive/30 bg-destructive/5 p-7 text-center">
+      <p class="font-medium text-foreground">Trending lists are unavailable</p>
+      <p class="mt-1 text-sm text-muted-foreground">{loadError}</p>
+      <p class="mt-3 text-sm text-muted-foreground">They need a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
+    </div>
   {:else if items.length === 0}
     <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">No trending media found.</div>
   {:else}

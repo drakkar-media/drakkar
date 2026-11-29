@@ -81,8 +81,12 @@
   })();
 
 
+  // Where the VFS is mounted for media servers; read from the backend so a
+  // non-default mount path is shown and copied correctly.
+  let mountPath = '/mnt/drakkar/vfs';
+
   async function copyPath(entryPath: string) {
-    const full = `/mnt/drakkar/vfs${entryPath === '/' ? '' : entryPath}`;
+    const full = `${mountPath.replace(/\/+$/, '')}${entryPath === '/' ? '' : entryPath}`;
     try {
       await copyToClipboard(full);
       toastSuccess('Path copied');
@@ -120,6 +124,7 @@
   );
 
   onMount(() => {
+    void api.status().then((st) => { if (st.fuseMountPath) mountPath = st.fuseMountPath; }).catch(() => {});
     void browse('/');
   });
 </script>
@@ -196,7 +201,7 @@
               </Table.Cell>
               <Table.Cell class="px-4 py-2.5 pr-3 text-right align-middle">
                 <button
-                  class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-muted-foreground opacity-0 transition-colors group-hover:opacity-100 hover:border-primary hover:bg-primary hover:text-primary-foreground"
+                  class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-muted-foreground opacity-100 transition-colors md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 outline-none hover:border-primary hover:bg-primary hover:text-primary-foreground"
                   title="Copy VFS path"
                   on:click={() => copyPath(entry.path)}
                 >
@@ -235,7 +240,7 @@
         <div class="flex flex-col gap-0.5">
           <div class="flex items-baseline justify-between gap-2 rounded-lg bg-white/[0.025] px-3 py-2 hover:bg-white/[0.04]">
             <span class="whitespace-nowrap text-xs text-muted-foreground">Mount path</span>
-            <code class="break-all text-right text-sm font-semibold font-mono">/mnt/drakkar/vfs</code>
+            <code class="break-all text-right text-sm font-semibold font-mono">{mountPath}</code>
           </div>
           <div class="flex items-baseline justify-between gap-2 rounded-lg bg-white/[0.025] px-3 py-2 hover:bg-white/[0.04]">
             <span class="whitespace-nowrap text-xs text-muted-foreground">Active streams</span>
@@ -289,6 +294,7 @@
                       class="flex size-5.5 shrink-0 items-center justify-center rounded-md border transition-colors"
                       style="border-color: hsl(var(--status-failed) / 0.25); background: hsl(var(--status-failed) / 0.08); color: hsl(var(--status-failed) / 0.8)"
                       title="Stop stream"
+                      aria-label="Stop stream"
                       on:click={() => stopStream(sid)}
                     >
                       <X size={12} />

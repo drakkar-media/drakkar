@@ -12,6 +12,8 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import UserPlus from '@lucide/svelte/icons/user-plus';
   import KeyRound from '@lucide/svelte/icons/key-round';
+  import Copy from '@lucide/svelte/icons/copy';
+  import { copyToClipboard } from '#lib/clipboard.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Panel from '#lib/components/Panel.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -44,6 +46,15 @@
 
   // MCP (Model Context Protocol) endpoint for AI assistants; see internal/api/mcp.go.
   let mcpUrl = '/api/mcp';
+  async function copyText(text: string, what: string) {
+    try {
+      await copyToClipboard(text);
+      toastSuccess(`${what} copied`);
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   $: tokenForSnippet = createdToken || '<token>';
   $: claudeCodeSnippet = `claude mcp add --transport http drakkar ${mcpUrl} --header "Authorization: Bearer ${tokenForSnippet}"`;
   $: codexSnippet = `# ~/.codex/config.toml  (export DRAKKAR_TOKEN=${tokenForSnippet})\n[mcp_servers.drakkar]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DRAKKAR_TOKEN"`;
@@ -177,16 +188,16 @@
           <span class="text-sm font-semibold">Password</span>
           <input bind:value={password} type="password" autocomplete="new-password" placeholder="minimum 8 characters" />
         </label>
-        <label class="grid gap-1.5">
-          <span class="text-sm font-semibold">Role</span>
+        <div class="grid gap-1.5">
+          <span id="new-user-role-label" class="text-sm font-semibold">Role</span>
           <Select.Root type="single" bind:value={role}>
-            <Select.Trigger class="w-full">{role === 'admin' ? 'Admin' : 'User'}</Select.Trigger>
+            <Select.Trigger class="w-full" aria-labelledby="new-user-role-label">{role === 'admin' ? 'Admin' : 'User'}</Select.Trigger>
             <Select.Content>
               <Select.Item value="admin">Admin</Select.Item>
               <Select.Item value="user">User</Select.Item>
             </Select.Content>
           </Select.Root>
-        </label>
+        </div>
         <Button kind="primary" type="submit" disabled={isBusy('create-user') || !username.trim() || password.length < 8}>
           <UserPlus size={14} />
           Create User
@@ -212,7 +223,10 @@
 
       {#if createdToken}
         <div class="mt-3 rounded-2xl border border-border bg-muted/30 p-3.5" role="status" aria-live="polite">
-          <div class="mb-2 text-sm font-bold">Copy this token now</div>
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="text-sm font-bold">Copy this token now — it is not shown again</span>
+            <Button kind="secondary" on:click={() => copyText(createdToken, 'Token')}><Copy size={14} /> Copy</Button>
+          </div>
           <code class="block break-all">{createdToken}</code>
         </div>
       {/if}
@@ -252,15 +266,24 @@
             the assistant gets the same permissions as the token's user.
           </p>
           <div>
-            <div class="mb-1 font-semibold">Claude Code</div>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="font-semibold">Claude Code</span>
+              <button type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50" on:click={() => copyText(claudeCodeSnippet, 'Snippet')}><Copy size={12} aria-hidden="true" /> Copy</button>
+            </div>
             <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{claudeCodeSnippet}</pre>
           </div>
           <div>
-            <div class="mb-1 font-semibold">Codex</div>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="font-semibold">Codex</span>
+              <button type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50" on:click={() => copyText(codexSnippet, 'Snippet')}><Copy size={12} aria-hidden="true" /> Copy</button>
+            </div>
             <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{codexSnippet}</pre>
           </div>
           <div>
-            <div class="mb-1 font-semibold">Claude Desktop, Cursor and other JSON-configured clients</div>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="font-semibold">Claude Desktop, Cursor and other JSON-configured clients</span>
+              <button type="button" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50" on:click={() => copyText(jsonSnippet, 'Snippet')}><Copy size={12} aria-hidden="true" /> Copy</button>
+            </div>
             <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{jsonSnippet}</pre>
           </div>
         </div>

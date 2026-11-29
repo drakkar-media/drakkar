@@ -31,6 +31,11 @@
     pointer-events: none;
   }
 
+  /* Keep toasts above the mobile bottom navigation bar (h-16). */
+  @media (max-width: 767px) {
+    .toast-viewport { bottom: calc(64px + 12px + env(safe-area-inset-bottom, 0px)); }
+  }
+
   .toast {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

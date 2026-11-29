@@ -187,16 +187,16 @@
       {#each serviceCards as row}
         <div class="rounded-xl border border-border bg-white/[0.03] p-4.5">
           <div class="flex items-start justify-between gap-3">
-            <div class="flex items-start gap-3">
+            <div class="flex min-w-0 items-start gap-3">
               <div class="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/[0.06] text-primary">
                 <svelte:component this={row.icon} size={18} />
               </div>
-              <div>
+              <div class="min-w-0">
                 <div class="font-semibold">{row.label}</div>
-                <div class="mt-2 text-sm text-muted-foreground">{row.detail}</div>
+                <div class="mt-2 break-words text-sm text-muted-foreground">{row.detail}</div>
               </div>
             </div>
-            <span aria-hidden="true" style={row.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
+            <span class="shrink-0" aria-hidden="true" style={row.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
               <svelte:component this={row.ok ? CheckCircle2 : XCircle} size={18} />
             </span>
           </div>

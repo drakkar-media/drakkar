@@ -35,7 +35,9 @@
   let heroCarouselKey = '';
 
   async function loadAll() {
-    loading = true;
+    // Only the first load shows the loading state; background refreshes keep
+    // the current content on screen.
+    if (!home) loading = true;
     try {
       const [dashboard, appStatus] = await Promise.all([api.dashboardHome(), api.status()]);
       home = dashboard;
@@ -102,6 +104,8 @@
   $: heroInLibrary = !!(hero?.id);
 </script>
 
+<h1 class="sr-only">Dashboard</h1>
+
 <svelte:head><title>Dashboard — Drakkar</title></svelte:head>
 
 <!-- Hero carousel -->
@@ -123,7 +127,7 @@
           <Badge variant="outline" class="border-white/15 bg-white/8 uppercase tracking-wide">{hero.availableCount ?? 0} avail / {hero.missingCount ?? 0} miss</Badge>
         {/if}
       </div>
-      <h1 class="mb-2.5 text-[clamp(1.8rem,4vw,3rem)] font-bold leading-[1.05]">{hero.title}</h1>
+      <h2 class="mb-2.5 text-[clamp(1.8rem,4vw,3rem)] font-bold leading-[1.05]">{hero.title}</h2>
       {#if hero.overview}
         <p class="mb-5 line-clamp-3 max-w-[560px] text-sm leading-relaxed text-foreground/80">{hero.overview}</p>
       {/if}
@@ -204,7 +208,7 @@
     {#if integrations}
       <div class="flex flex-wrap gap-2">
         {#each Object.entries(integrations) as [name, info]}
-          {#if name !== 'subtitleProviders' && typeof info === 'object' && info !== null && !Array.isArray(info) && 'enabled' in info}
+          {#if name !== 'subtitleProviders' && typeof info === 'object' && info !== null && !Array.isArray(info) && 'enabled' in info && info.enabled}
             <div class="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-card/70 px-3 py-1.5 text-xs font-semibold {!info.enabled ? 'opacity-50' : ''}">
               <svelte:component
                 this={info.enabled && info.configured ? CheckCircle : AlertCircle}

@@ -79,7 +79,7 @@
       successMessage: (saved) => `Profile "${saved.name}" saved`,
       afterSuccess: async (saved) => {
         await load();
-        const found = profiles.find(p => p.name === saved.name);
+        const found = profiles.find((p) => (saved.id ? p.id === saved.id : p.name === saved.name));
         if (found) selected = { ...found };
       }
     });
@@ -169,7 +169,7 @@
 
         <!-- Resolutions (ordered) -->
         <div class="mb-5">
-          <div class="mb-2.5 flex items-baseline gap-2 text-sm font-semibold">Resolutions <span class="text-[11px] font-normal text-muted-foreground">drag to re-rank</span></div>
+          <div class="mb-2.5 flex items-baseline gap-2 text-sm font-semibold">Resolutions <span class="text-[11px] font-normal text-muted-foreground">first = most preferred</span></div>
           <div class="grid gap-1.5">
             {#each selected.resolutions as res, i}
               <div class="flex items-center gap-2 rounded-[10px] border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">

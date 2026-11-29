@@ -282,7 +282,7 @@
       {#each Array(42) as _, i}
         <div class="flex min-h-27.5 flex-col gap-1 border-b border-r border-white/5 p-2 [&:nth-child(7n)]:border-r-0 {i < 2 || i > 30 ? 'bg-background/25' : ''}">
           <div class="mb-0.5 flex items-center justify-between"><span class="animate-pulse block h-3 w-4.5 rounded-md bg-white/[0.06]"></span></div>
-          {#if Math.random() > 0.72}
+          {#if (i * 7 + 3) % 11 < 3}
             <div class="animate-pulse block h-6 w-full rounded-lg bg-white/[0.06]"></div>
           {/if}
         </div>

@@ -40,21 +40,7 @@
 
   function statusLabel(item: LibraryItem): string {
     const st = itemStatus(item);
-    if (st === 'available') {
-      if (item.mediaType === 'episode') {
-        if (item.seasonNumber && item.episodeNumber) {
-          // Specific single episode
-          return `S${String(item.seasonNumber).padStart(2,'0')}E${String(item.episodeNumber).padStart(2,'0')}`;
-        }
-        // Season pack — if all tracked episodes are present show "Available"
-        if ((item.missingCount ?? 0) === 0) return 'Available';
-        // Still downloading some episodes
-        const avCount = item.availableCount ?? 0;
-        if (avCount > 0) return `${avCount} ep`;
-        return 'Available';
-      }
-      return 'Available'; // movie
-    }
+    if (st === 'available') return 'Available';
     if (st === 'partial') {
       const av = item.availableCount ?? 0;
       const tot = av + (item.missingCount ?? 0);
@@ -93,7 +79,7 @@
       {:else}
         <div class="poster-fallback"><Tv size={24} /></div>
       {/if}
-      {#if showStatus}
+      {#if showStatus && status !== 'available'}
         <div class={`poster-badge poster-badge-${status}`}>{statusLabel(item)}</div>
       {/if}
     </div>
