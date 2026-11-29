@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/mediafile"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -149,7 +150,7 @@ func shouldValidateNZBSubject(subject string) bool {
 	case ".par2", ".sfv", ".nfo", ".jpg", ".jpeg", ".png":
 		return false
 	}
-	return !isSampleFilename(base)
+	return !mediafile.IsSample(base, 0)
 }
 
 // parseNZBSubjectFilename extracts the filename from a Usenet subject line,

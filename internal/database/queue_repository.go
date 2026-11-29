@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/mediafile"
 	"github.com/drakkar-media/drakkar/internal/nzbstore"
 	"path/filepath"
 	"strings"
@@ -968,31 +969,13 @@ const minPlayableFileSizeBytes = 50 * 1024 * 1024 // 50 MB
 // video (a .mkv/.mp4/.avi file, not a sample, at least
 // minPlayableFileSizeBytes) as opposed to a sample, extra, or corrupt stub.
 func isPlayableMedia(name string, sizeBytes int64) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".mkv", ".mp4", ".avi":
-		return !isSampleFilename(name) && sizeBytes >= minPlayableFileSizeBytes
-	default:
-		return false
-	}
+	return mediafile.IsVideo(name) && !mediafile.IsSample(name, sizeBytes) && sizeBytes >= minPlayableFileSizeBytes
 }
 
 // IsPlayableMediaFile is the exported form of isPlayableMedia for callers
 // outside this package (e.g. the pre-publish content validator).
 func IsPlayableMediaFile(name string, sizeBytes int64) bool {
 	return isPlayableMedia(name, sizeBytes)
-}
-
-// isSampleFilename returns true when the filename (without extension) is or
-// looks like a sample clip: exactly "sample", "sample-something",
-// "something-sample", etc. Mirrors the reSample logic in ranking.
-func isSampleFilename(name string) bool {
-	base := strings.ToLower(strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)))
-	return base == "sample" ||
-		strings.HasPrefix(base, "sample-") ||
-		strings.HasPrefix(base, "sample_") ||
-		strings.HasSuffix(base, "-sample") ||
-		strings.HasSuffix(base, "_sample") ||
-		strings.HasSuffix(base, ".sample")
 }
 
 // applyImportPolicies loads the persisted policy settings (falling back to

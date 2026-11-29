@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/mediafile"
 	"log/slog"
 	"math"
 	"path/filepath"
@@ -1403,12 +1404,7 @@ func hasContiguousVolumes(volumes []ImportedArchiveVolume) bool {
 }
 
 func isPlayableArchiveEntry(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".mkv", ".mp4", ".avi":
-		return true
-	default:
-		return false
-	}
+	return mediafile.IsVideo(name)
 }
 
 // archiveInspectParallelism bounds concurrent article fetches while

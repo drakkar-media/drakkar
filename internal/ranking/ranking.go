@@ -742,7 +742,7 @@ func compatibilityWarnings(candidate Candidate) []string {
 func ParseReleaseGroup(title string) string {
 	name := title
 	// Strip common media/archive extensions.
-	for _, ext := range []string{".nzb", ".mkv", ".mp4", ".avi", ".ts", ".m2ts"} {
+	for _, ext := range []string{".nzb", ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".m4v", ".mov", ".webm", ".wmv"} {
 		if strings.HasSuffix(strings.ToLower(name), ext) {
 			name = name[:len(name)-len(ext)]
 			break

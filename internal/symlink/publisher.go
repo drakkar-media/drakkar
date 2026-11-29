@@ -6,6 +6,7 @@ package symlink
 
 import (
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/mediafile"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,10 +17,8 @@ var pathComponentSanitizer = strings.NewReplacer("/", "-", "\\", "-", ":", " -")
 // mediaExt extracts the file extension from a raw NZB filename (e.g. ".mkv").
 // Returns ".mkv" as the fallback when nothing is recognised.
 func mediaExt(rawFileName string) string {
-	ext := strings.ToLower(filepath.Ext(rawFileName))
-	switch ext {
-	case ".mkv", ".mp4", ".avi", ".mov", ".ts", ".m4v":
-		return ext
+	if mediafile.IsVideo(rawFileName) {
+		return strings.ToLower(filepath.Ext(rawFileName))
 	}
 	return ".mkv"
 }

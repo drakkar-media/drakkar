@@ -396,7 +396,7 @@ func TestPreflightVolumeSampleCatchesMissingMiddleVolume(t *testing.T) {
 	for v := 0; v < 10; v++ {
 		files = append(files, makeMessageIDs(5, fmt.Sprintf("vol%d", v)))
 	}
-	nzbDocID, cleanup := insertPreflightFixture(t, sqlDB, ctx, "preflight-volume-sample", files)
+	nzbDocID, cleanup := insertPreflightFixture(t, sqlDB, ctx, "preflight-volume-check", files)
 	defer cleanup()
 	missing := map[string]bool{files[5][0]: true}
 

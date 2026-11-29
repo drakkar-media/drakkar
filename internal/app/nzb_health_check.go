@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/mediafile"
 	"io"
 	"os"
 	"strings"
@@ -648,12 +649,12 @@ func resetSampleOnlyPublications(ctx context.Context, db *database.DB, workflowS
 		JOIN selected_releases sr ON sr.id = qi.selected_release_id
 		JOIN virtual_files vf ON vf.selected_release_id = sr.id
 		WHERE qi.state = 'available' AND li.available = true
-		  AND lower(vf.file_name) ~ '^(sample|sample[-_].+|.+[-_]sample)\.(mkv|mp4|avi)$'
+		  AND lower(vf.file_name) ~ $1 AND vf.size_bytes <= $2
 		  AND NOT EXISTS (
 		      SELECT 1 FROM virtual_files vf2
 		      WHERE vf2.selected_release_id = sr.id
-		        AND lower(vf2.file_name) !~ '^(sample|sample[-_].+|.+[-_]sample)\.(mkv|mp4|avi)$'
-		  )`)
+		        AND (lower(vf2.file_name) !~ $1 OR vf2.size_bytes > $2)
+		  )`, mediafile.SampleSQLPattern(), mediafile.SampleMaxBytes)
 	if err != nil {
 		return 0, err
 	}
@@ -884,12 +885,25 @@ func validateVideoContainerHeader(header []byte) error {
 	if string(header[0:4]) == "RIFF" {
 		return nil
 	}
-	// MP4 / MOV — ISO Base Media File Format: box type at bytes 4–7
+	// MP4 / MOV / M4V — ISO Base Media File Format: box type at bytes 4–7
 	if len(header) >= 8 {
 		switch string(header[4:8]) {
 		case "ftyp", "moov", "mdat", "free", "wide", "skip", "pnot":
 			return nil
 		}
+	}
+	// MPEG-TS (sync byte 0x47 per 188-byte packet) and M2TS/MTS (4-byte
+	// timestamp, then the same sync byte).
+	if header[0] == 0x47 || (len(header) >= 5 && header[4] == 0x47) {
+		return nil
+	}
+	// MPEG program stream pack header.
+	if header[0] == 0x00 && header[1] == 0x00 && header[2] == 0x01 && header[3] == 0xba {
+		return nil
+	}
+	// WMV / ASF header object GUID.
+	if header[0] == 0x30 && header[1] == 0x26 && header[2] == 0xb2 && header[3] == 0x75 {
+		return nil
 	}
 	return fmt.Errorf("unrecognised video container (magic: %02x %02x %02x %02x)", header[0], header[1], header[2], header[3])
 }
