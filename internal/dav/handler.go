@@ -477,8 +477,12 @@ type virtualFile struct {
 	pos         int64
 	sessionFile stream.SessionVirtualMediaFile // nil for inline/byte files, or before the first Read
 	sessionID   string
-	hasRead     bool  // true after the first actual data read
-	lastEnd     int64 // position after the last read, for seek detection
+	hasRead     bool // true after the first actual data read
+	// readAheadArmed / armFrom: read-ahead starts only once readAheadArmBytes
+	// were read sequentially from armFrom (open or the last genuine seek).
+	readAheadArmed bool
+	armFrom        int64
+	lastEnd        int64 // position after the last read, for seek detection
 }
 
 // ensureOpen performs the real OpenVirtualMediaFile call and starts the
@@ -543,6 +547,7 @@ func (f *virtualFile) Seek(offset int64, whence int) (int64, error) {
 	// ignored because hasRead is still false at that point.
 	if f.sessionFile != nil && f.hasRead && newPos != f.lastEnd {
 		f.sessionFile.Seek(f.sessionID, newPos)
+		f.readAheadArmed, f.armFrom = false, newPos
 	}
 	f.pos = newPos
 	return newPos, nil
@@ -563,6 +568,9 @@ func (f *virtualFile) Read(p []byte) (int, error) {
 	if int64(len(p)) > remaining {
 		p = p[:remaining]
 	}
+	if !f.hasRead {
+		f.armFrom = f.pos // a range request may start anywhere in the file
+	}
 	n, err := f.vf.ReadAt(f.readCtx, p, f.pos)
 	if err != nil && err != io.EOF {
 		slog.Debug("dav read error", "name", f.fi.Name(), "pos", f.pos, "n", n, "err", err)
@@ -573,7 +581,16 @@ func (f *virtualFile) Read(p []byte) (int, error) {
 		f.hasRead = true
 		f.lastEnd = f.pos
 		if f.sessionFile != nil {
-			f.sessionFile.NotifyRead(f.sessionID, f.pos)
+			// Arm read-ahead on intent, not on the first read: a probe or
+			// thumbnail read (ffprobe, Plex analysis: tens of KB) used to
+			// schedule a full read-ahead window (40-256 articles, 30-190 MB)
+			// that nobody would ever read.
+			if !f.readAheadArmed && f.pos-f.armFrom >= readAheadArmBytes {
+				f.readAheadArmed = true
+			}
+			if f.readAheadArmed {
+				f.sessionFile.NotifyRead(f.sessionID, f.pos)
+			}
 		}
 		if err == io.EOF {
 			err = nil // don't mix data with EOF; next Read returns EOF
@@ -581,6 +598,10 @@ func (f *virtualFile) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// readAheadArmBytes is how much must be read sequentially before
+// read-ahead starts for a file handle.
+const readAheadArmBytes = 1 << 20
 
 // --- Filesystem read/write stubs ---
 
