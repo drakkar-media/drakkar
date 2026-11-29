@@ -386,7 +386,7 @@ export const api = {
     return request<{ entries: { id: number; libraryItemId: number; type: string; title: string; releaseDate: string; tmdbId?: number; posterUrl?: string; available: boolean; queueState?: string; seasonNumber?: number; episodeNumber?: number; episodeTitle?: string }[] }>(`/api/release-calendar?${params.toString()}`);
   },
   // Active VFS streams
-  streams: () => request<{ sessions: { sessionId: string; virtualFileId: number; fileName: string; fileSizeBytes: number; openedAt: string; currentOffset: number }[] }>('/api/streams'),
+  streams: () => request<{ items: { sessionId: string; virtualFileId: number; fileName: string; fileSizeBytes: number; openedAt: string; currentOffset: number }[] }>('/api/streams'),
   stopStream: (sessionId: string) => request<{ stopped: boolean }>(`/api/streams/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' }),
   // Per-library item quality profile override
   getLibraryProfile: (libraryItemID: number) =>

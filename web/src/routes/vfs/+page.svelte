@@ -57,7 +57,7 @@
       entries = listing.entries ?? [];
       currentPath = path;
       metrics = nextMetrics;
-      streams = nextStreams.sessions ?? [];
+      streams = nextStreams.items ?? [];
     } catch (err) {
       toastError(errorMessage(err));
     } finally {

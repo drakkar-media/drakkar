@@ -56,7 +56,7 @@
       return !e.available && t >= startOfToday && t <= inAWeek.getTime();
     });
     live = {
-      streams: streams?.sessions?.length ?? 0,
+      streams: streams?.items?.length ?? 0,
       downloading: (queue?.items ?? []).filter((i) => ACTIVE_STATES.includes(i.state)).length,
       failed: (() => {
         const items = queue?.items ?? [];
