@@ -259,6 +259,12 @@ func (db *DB) createSeasonPackEpisodeItem(ctx context.Context, tvShowID int64, s
 	} else if !ok {
 		return tx.Commit()
 	}
+	if ok, err := episodeCreatableFromPack(ctx, tx, tvShowID, season, episode); err != nil {
+		return err
+	} else if !ok {
+		slog.Warn("season pack: episode unknown to the show's metadata — skipping episode item creation", "tv_show_id", tvShowID, "season", season, "episode", episode)
+		return tx.Commit()
+	}
 
 	// Upsert the episode record.
 	var episodeID int64
@@ -326,6 +332,26 @@ func (db *DB) createSeasonPackEpisodeItem(ctx context.Context, tvShowID int64, s
 	}
 
 	return tx.Commit()
+}
+
+// episodeCreatableFromPack reports whether a pack file's SxxExx may become an
+// episode row. An existing row is always fine. A new row is only made when
+// the show's metadata knows nothing about that season yet (a pack for a show
+// whose episode list hasn't been fetched); once metadata lists the season's
+// episodes, a file outside that list is not this show's episode. Confirmed
+// live: a revival's 2-episode season 1 was matched by the original series'
+// 22-episode S01 pack, and 20 blank episodes were manufactured from it.
+func episodeCreatableFromPack(ctx context.Context, exec sqlQueryer, tvShowID int64, season, episode int) (bool, error) {
+	var exists, seasonKnown bool
+	if err := exec.QueryRowContext(ctx, `
+		select
+		  exists(select 1 from episodes where tv_show_id = $1 and season_number = $2 and episode_number = $3),
+		  exists(select 1 from episodes where tv_show_id = $1 and season_number = $2
+		         and (air_date is not null or coalesce(title, '') <> '' or coalesce(episode_title, '') <> ''))`,
+		tvShowID, season, episode).Scan(&exists, &seasonKnown); err != nil {
+		return false, err
+	}
+	return exists || !seasonKnown, nil
 }
 
 func seasonWithinKnownShowBounds(ctx context.Context, exec sqlQueryer, tvShowID int64, season int) (bool, error) {

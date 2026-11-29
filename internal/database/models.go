@@ -582,6 +582,16 @@ type LibrarySearchInput struct {
 	TVShowID        int64    // DB primary key of tv_shows row, used for season pack tracking
 	AlternateTitles []string // mirrors Radarr/Sonarr AlternativeTitles; checked as fallback
 	RuntimeMinutes  int      // movie runtime; 0 for episodes/unknown; used for MB/min size checks
+	// ReleaseDate: the episode's air_date or the movie's release_date (zero
+	// when unknown). Used to hold back searches for unreleased content and
+	// to reject releases posted long before it existed.
+	ReleaseDate time.Time
+	// SeasonFirstAirDate: earliest known air_date in this episode's season
+	// (zero when unknown) -- the earliest a genuine season pack can exist.
+	SeasonFirstAirDate time.Time
+	// MonitoringMode: the show's monitoring mode ("" for movies). "future"
+	// explicitly opts into searching before an episode airs.
+	MonitoringMode string
 }
 
 // SymlinkPublicationRecord identifies a completed download's publication,

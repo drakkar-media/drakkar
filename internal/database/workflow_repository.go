@@ -798,7 +798,10 @@ func (db *DB) EnrichTVFull(ctx context.Context, libraryItemID int64, episodeTitl
 // for libraryItemID from whichever of movies/episodes/tv_shows applies, and
 // filters the alternate titles through filterAmbiguousAlternateTitles.
 func (db *DB) GetLibrarySearchInput(ctx context.Context, libraryItemID int64) (LibrarySearchInput, error) {
-	var item LibrarySearchInput
+	var (
+		item                            LibrarySearchInput
+		releaseDate, seasonFirstAirDate sql.NullTime
+	)
 	err := db.SQL.QueryRowContext(ctx, `
 		select
 			li.id,
@@ -820,7 +823,11 @@ func (db *DB) GetLibrarySearchInput(ctx context.Context, libraryItemID int64) (L
 			coalesce(tv.id, 0),
 			coalesce(m.alternative_titles, '{}') || coalesce(tv.alternative_titles, '{}'),
 			coalesce(m.runtime_minutes, 0),
-			coalesce(extract(year from e.air_date)::int, 0)
+			coalesce(extract(year from e.air_date)::int, 0),
+			coalesce(e.air_date, m.release_date),
+			(select min(e2.air_date) from episodes e2
+			  where e2.tv_show_id = e.tv_show_id and e2.season_number = e.season_number),
+			coalesce(tv.monitoring_mode, '')
 		from library_items li
 		left join movies m on m.id = li.movie_id
 		left join episodes e on e.id = li.episode_id
@@ -847,9 +854,18 @@ func (db *DB) GetLibrarySearchInput(ctx context.Context, libraryItemID int64) (L
 		pgTextArrayScan(&item.AlternateTitles),
 		&item.RuntimeMinutes,
 		&item.EpisodeYear,
+		&releaseDate,
+		&seasonFirstAirDate,
+		&item.MonitoringMode,
 	)
 	if err != nil {
 		return item, err
+	}
+	if releaseDate.Valid {
+		item.ReleaseDate = releaseDate.Time
+	}
+	if seasonFirstAirDate.Valid {
+		item.SeasonFirstAirDate = seasonFirstAirDate.Time
 	}
 	item.AlternateTitles, err = db.filterAmbiguousAlternateTitles(ctx, item.AlternateTitles, item.TVShowID, item.MovieID)
 	return item, err

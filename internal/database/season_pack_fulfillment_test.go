@@ -578,3 +578,68 @@ func TestCreateSeasonPackEpisodeItemSkipsImplausibleSeasonNumber(t *testing.T) {
 		t.Fatalf("expected no direct episode row created for implausible season 7 (show has 1 season), got %d", count)
 	}
 }
+
+func TestCreateSeasonPackEpisodeItemOnlyCreatesEpisodesForUnknownSeasons(t *testing.T) {
+	dsn := os.Getenv("DRAKKAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DRAKKAR_TEST_DATABASE_URL not set")
+	}
+	sqlDB, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	ctx := context.Background()
+	db := &DB{SQL: sqlDB}
+
+	const showTitle = "Season Pack Known Episode List Show"
+	var tvShowID int64
+	if err := sqlDB.QueryRowContext(ctx, `
+		insert into tv_shows (title, number_of_seasons) values ($1, 2) returning id`, showTitle,
+	).Scan(&tvShowID); err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.ExecContext(ctx, `delete from tv_shows where id = $1`, tvShowID)
+	// Metadata knows season 1 has exactly two episodes; season 2 is unknown.
+	if _, err := sqlDB.ExecContext(ctx, `
+		insert into episodes (tv_show_id, season_number, episode_number, title, air_date)
+		values ($1, 1, 1, 'Episode 1', '2027-01-07'), ($1, 1, 2, 'Episode 2', '2027-01-13')`, tvShowID); err != nil {
+		t.Fatal(err)
+	}
+
+	triggerLibID := setupRaceTestLibraryItem(t, ctx, sqlDB, "season-pack-known-list-trigger", "available")
+	defer sqlDB.ExecContext(ctx, `delete from library_items where id = $1`, triggerLibID)
+	var rcID int64
+	if err := sqlDB.QueryRowContext(ctx, `
+		insert into release_candidates (library_item_id, title, external_url, indexer_name)
+		values ($1, 'Season Pack Known List Release', 'http://example/season-pack-known-list', 'test-indexer')
+		returning id`, triggerLibID).Scan(&rcID); err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.ExecContext(ctx, `delete from library_items li using episodes e where li.episode_id = e.id and e.tv_show_id = $1`, tvShowID)
+
+	for _, ep := range [][2]int{{1, 2}, {1, 3}, {1, 22}, {2, 1}} {
+		if err := db.createSeasonPackEpisodeItem(ctx, tvShowID, showTitle, rcID, ep[0], ep[1]); err != nil {
+			t.Fatalf("createSeasonPackEpisodeItem S%02dE%02d: %v", ep[0], ep[1], err)
+		}
+	}
+
+	var s1, s2, s1Available int
+	if err := sqlDB.QueryRowContext(ctx, `
+		select count(*) filter (where e.season_number = 1),
+		       count(*) filter (where e.season_number = 2),
+		       count(li.id) filter (where e.season_number = 1 and li.available)
+		from episodes e left join library_items li on li.episode_id = e.id
+		where e.tv_show_id = $1`, tvShowID).Scan(&s1, &s2, &s1Available); err != nil {
+		t.Fatal(err)
+	}
+	if s1 != 2 {
+		t.Fatalf("season 1 is listed by metadata with 2 episodes; pack files E03/E22 must not add rows, got %d episodes", s1)
+	}
+	if s1Available != 1 {
+		t.Fatalf("known episode S01E02 should be linked and available, got %d available", s1Available)
+	}
+	if s2 != 1 {
+		t.Fatalf("season 2 has no metadata yet; the pack may create its episode, got %d", s2)
+	}
+}

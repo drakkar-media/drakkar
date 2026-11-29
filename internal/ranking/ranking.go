@@ -182,6 +182,12 @@ type Requirements struct {
 	// RuntimeMinutes: used to convert TierMBPerMinuteLimits into expected total sizes.
 	// When 0, per-tier MB/min checks are skipped (graceful degradation).
 	RuntimeMinutes int
+	// PostedNotBefore: a candidate uploaded before this moment cannot be the
+	// requested content -- it was posted (well) before the episode/movie was
+	// released, so it is a same-named older show or film, or a differently
+	// numbered season. Zero disables the check. The caller already applies a
+	// generous margin for regional and early releases.
+	PostedNotBefore time.Time
 }
 
 // CustomFormat is a user-defined, regex-based scoring rule loaded from the
@@ -362,6 +368,11 @@ func ScoreWithPreferences(candidate Candidate, required Requirements, prefs Pref
 		if time.Since(candidate.UploadedAt) < time.Duration(prefs.MinimumAgeHours)*time.Hour {
 			return Result{Rejected: true, RejectReason: "too_new", Explanations: []string{fmt.Sprintf("Rejected: upload is newer than the minimum age of %dh.", prefs.MinimumAgeHours)}}
 		}
+	}
+
+	// ── Posted before the content existed ─────────────────────────────────
+	if !required.PostedNotBefore.IsZero() && !candidate.UploadedAt.IsZero() && candidate.UploadedAt.Before(required.PostedNotBefore) {
+		return Result{Rejected: true, RejectReason: "posted_before_release", Explanations: []string{fmt.Sprintf("Rejected: posted %s, long before the requested content was released.", candidate.UploadedAt.Format("2006-01-02"))}}
 	}
 
 	// ── Exclude patterns ────────────────────────────────────────────────────

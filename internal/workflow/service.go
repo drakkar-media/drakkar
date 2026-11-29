@@ -2812,6 +2812,15 @@ func (s *Service) searchLibraryOnceWithMode(ctx context.Context, libraryItemID i
 		s.logger.Warn().Int64("libraryItemId", libraryItemID).Msg("workqueue: skipping search — item has no title yet")
 		return SearchResult{LibraryItemID: libraryItemID}, nil
 	}
+	// Unreleased content: leave the item pending for the scheduled backlog
+	// search, which applies the same rule in SQL. Every other entry point
+	// (new requests, Seerr sync, queue pushes) reaches the indexers through
+	// here, and a search before release only finds same-named older content.
+	// A user-initiated search still runs.
+	if !isForceSearch(ctx) && notYetReleased(input, s.indexerLimits.ReleaseGraceHours, time.Now()) {
+		s.logger.Debug().Int64("libraryItemId", libraryItemID).Time("releaseDate", input.ReleaseDate).Msg("workqueue: skipping search — not released yet")
+		return SearchResult{LibraryItemID: libraryItemID}, nil
+	}
 	history, err := s.repo.LookupCandidateHistory(ctx, libraryItemID)
 	if err != nil {
 		return SearchResult{}, err
@@ -4061,7 +4070,61 @@ func searchRequirements(input database.LibrarySearchInput) ranking.Requirements 
 		required.Year = input.ShowYear
 		required.EpisodeYear = input.EpisodeYear
 	}
+	required.PostedNotBefore = postedNotBefore(input)
 	return required
+}
+
+// Margins before the release/air date within which an upload is still
+// accepted: regional premieres, early digital releases and screeners
+// legitimately post before the (usually US) date TMDB lists. Anything older
+// is a same-named older show/film or a differently numbered season --
+// confirmed live: a revival's S01 season pack was matched by the original
+// series' S01 posted months before the revival aired.
+const (
+	episodePostedMargin = 60 * 24 * time.Hour
+	moviePostedMargin   = 180 * 24 * time.Hour
+)
+
+// postedNotBefore returns the earliest upload time a release for input can
+// plausibly have, or zero when no release date is known. A season-pack
+// search (EpisodeNumber 0) uses the season's first air date, since the pack
+// can only exist once the season has started.
+func postedNotBefore(input database.LibrarySearchInput) time.Time {
+	switch {
+	case input.MediaType == "movie":
+		if input.ReleaseDate.IsZero() {
+			return time.Time{}
+		}
+		return input.ReleaseDate.Add(-moviePostedMargin)
+	case input.ShowTitle != "":
+		date := input.ReleaseDate
+		if input.EpisodeNumber == 0 || date.IsZero() {
+			date = input.SeasonFirstAirDate
+		}
+		if date.IsZero() {
+			return time.Time{}
+		}
+		return date.Add(-episodePostedMargin)
+	}
+	return time.Time{}
+}
+
+// notYetReleased reports whether input's content has not been released yet
+// (release date + the configured grace period, measured from the end of the
+// release day, still in the future) -- the same rule the pending-search SQL
+// applies (ListPendingLibrarySearchTargets). Unknown dates count as
+// released, and an episode of a show monitored as "future" opts into
+// pre-air searching.
+func notYetReleased(input database.LibrarySearchInput, graceHours int, now time.Time) bool {
+	if input.ReleaseDate.IsZero() {
+		return false
+	}
+	if input.MediaType != "movie" && input.MonitoringMode == "future" {
+		return false
+	}
+	y, m, d := input.ReleaseDate.Date()
+	endOfDay := time.Date(y, m, d, 0, 0, 0, 0, now.Location()).AddDate(0, 0, 1)
+	return endOfDay.Add(time.Duration(graceHours) * time.Hour).After(now)
 }
 
 // mergeSearchCandidates merges an incoming batch of candidates into an
