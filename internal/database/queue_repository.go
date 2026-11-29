@@ -170,9 +170,14 @@ func insertImportedFiles(ctx context.Context, tx *sql.Tx, selectedReleaseID, nzb
 			"($%d::bigint,$%d::text,$%d::text,$%d::timestamptz,$%d::bigint,$%d::text[],$%d::int,$%d::bigint,$%d::bigint,$%d::int,$%d::text,$%d::text)",
 			base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11, base+12,
 		)
+		// With a store the IDs live there only; the legacy column stays empty.
+		legacyIDs := "{}"
+		if !hasStore {
+			legacyIDs = pgTextArray(msgIDs)
+		}
 		args = append(args,
 			nzbDocumentID, file.Subject, file.Poster, postedAt, file.FileSizeBytes,
-			pgTextArray(msgIDs), len(msgIDs), decSegSize, lastDecSize,
+			legacyIDs, len(msgIDs), decSegSize, lastDecSize,
 			storeIndex, firstID, lastID,
 		)
 	}
@@ -1290,21 +1295,16 @@ func (db *DB) DismissSabItems(ctx context.Context, libraryItemIDs []int64) error
 	return err
 }
 
-// documentPayload encodes imported's store and returns the XML to keep
-// alongside it. While the legacy xml column is still written (so an older
-// build can read new rows), a store-only import gets its XML rebuilt from
-// the store.
+// documentPayload returns what to persist for imported: its encoded store
+// when it has one (and then no XML -- the store is the single copy), or the
+// raw XML for the rare caller that builds an ImportedNZB without a store.
 func documentPayload(imported ImportedNZB) (storeBlob, xml []byte, err error) {
-	xml = imported.XML
 	if imported.Store == nil {
-		return nil, xml, nil
+		return nil, imported.XML, nil
 	}
 	storeBlob, err = nzbstore.Encode(imported.Store)
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode nzb store: %w", err)
 	}
-	if len(xml) == 0 {
-		xml = imported.Store.ToXML()
-	}
-	return storeBlob, xml, nil
+	return storeBlob, nil, nil
 }

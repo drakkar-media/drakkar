@@ -1962,6 +1962,24 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, summary)
 	})
+	// NZB storage conversion progress (legacy xml+message_ids rows to
+	// single-copy stores). Optional on the repository so test stubs and
+	// other implementations need not provide it.
+	r.Get("/api/health/nzb-storage", func(w http.ResponseWriter, r *http.Request) {
+		src, ok := healthRepo.(interface {
+			NZBStoreMigrationStatus(ctx context.Context) (database.NZBStoreMigrationStatus, error)
+		})
+		if !ok {
+			respondJSON(w, http.StatusOK, database.NZBStoreMigrationStatus{})
+			return
+		}
+		st, err := src.NZBStoreMigrationStatus(r.Context())
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, st)
+	})
 	r.Get("/api/health/entries", func(w http.ResponseWriter, r *http.Request) {
 		if healthRepo == nil {
 			respondJSON(w, http.StatusOK, database.HealthEntriesPage{Items: []database.HealthEntry{}})

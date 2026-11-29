@@ -86,6 +86,16 @@ func TestNZBStoreReadPathMatchesLegacyColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var legacy int
+	var xmlNull bool
+	if err := db.SQL.QueryRowContext(ctx, `
+		select coalesce(sum(coalesce(array_length(nf.message_ids, 1), 0)), 0), bool_and(nd.xml is null)
+		from nzb_files nf join nzb_documents nd on nd.id = nf.nzb_document_id where nd.id = $1`, docID).Scan(&legacy, &xmlNull); err != nil {
+		t.Fatal(err)
+	}
+	if legacy != 0 || !xmlNull {
+		t.Fatalf("store-backed import must not keep legacy copies: %d legacy ids, xml null %v", legacy, xmlNull)
+	}
 	if len(before) != 8 || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(pairsBefore, pairsAfter) {
 		t.Fatalf("store read path differs from legacy:\nbefore %v %v\nafter  %v %v", before, pairsBefore, after, pairsAfter)
 	}

@@ -48,6 +48,9 @@
   const PAGE_SIZE = 100;
 
   let summary: HealthSummary | null = null;
+  // Conversion of stored NZBs to the compact single-copy format; hidden
+  // once nothing is left to convert.
+  let nzbStorage: { total: number; converted: number; remaining: number } | null = null;
   let entriesPage: HealthEntriesPage = { items: [], total: 0 };
   let consistency: ConsistencyIssue[] = [];
   let loading = true;
@@ -72,6 +75,7 @@
       ]);
       summary = nextSummary;
       consistency = nextConsistency.items ?? [];
+      api.nzbStorage().then((s) => (nzbStorage = s)).catch(() => (nzbStorage = null));
     } catch (err) {
       toastError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -229,6 +233,19 @@
       <div class="mt-1 text-[11px] text-muted-foreground/70">Pending yEnc offset correction</div>
     </div>
   </section>
+
+  {#if nzbStorage && nzbStorage.remaining > 0}
+    <div class="mb-4.5 rounded-xl border border-border bg-card/80 px-4.5 py-4">
+      <div class="mb-1 flex items-center justify-between gap-2 text-sm font-bold">
+        <span>Converting stored NZBs to compact storage</span>
+        <span class="font-mono text-xs text-muted-foreground">{nzbStorage.converted} / {nzbStorage.total}</span>
+      </div>
+      <div class="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div class="h-full bg-primary transition-[width]" style="width: {nzbStorage.total ? Math.round((nzbStorage.converted / nzbStorage.total) * 100) : 0}%"></div>
+      </div>
+      <div class="mt-1.5 text-[11px] text-muted-foreground">Runs in the background in small batches and pauses while the queue is busy. Each release is verified before its old copy is removed.</div>
+    </div>
+  {/if}
 
   {#if summary.neverChecked > 0}
     <div class="mb-4.5 rounded-xl border px-4.5 py-4" style="border-color: hsl(var(--status-warning) / 0.28); background: hsl(var(--status-warning) / 0.08);">

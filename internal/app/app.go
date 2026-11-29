@@ -1043,6 +1043,10 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 		return false, ""
 	}
 
+	// One-time background conversion of legacy NZB rows to single-copy
+	// stores (see database.MigrateNZBDocumentToStore); stops when done.
+	go runNZBStoreMigration(ctx, db, logger, shouldSkipNonCriticalMaintenance)
+
 	// publishing_maintenance: republish pending + reset orphaned, every 30 min.
 	runPublishingMaintenance := func() {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)

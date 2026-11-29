@@ -281,6 +281,7 @@ export const api = {
   // NZBHydra2 isn't configured/reachable -- callers should fall back to
   // manual text entry rather than treating that as fatal.
   listIndexerNames: () => request<{ names: string[]; error?: string }>('/api/indexers/names'),
+  nzbStorage: () => request<{ total: number; converted: number; remaining: number }>('/api/health/nzb-storage'),
   healthSummary: () => request<{ total: number; checked: number; healthy: number; neverChecked: number; consistencyIssues: number; uncalibratedNZBFiles: number }>('/api/health/summary'),
   healthEntries: (opts?: { filter?: string; limit?: number; offset?: number }) => {
     const params = new URLSearchParams();

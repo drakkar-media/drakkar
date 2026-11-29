@@ -1,6 +1,8 @@
 package nzb
 
 import (
+	"bytes"
+
 	"github.com/drakkar-media/drakkar/internal/database"
 	"github.com/drakkar-media/drakkar/internal/nzbstore"
 )
@@ -70,4 +72,13 @@ func ImportStoredDocument(doc database.StoredNZBDocument, idempotencyKey string)
 		imported.ArchivePassword = doc.ArchivePassword
 	}
 	return imported, nil
+}
+
+// StoreFromXML parses NZB XML into a store (database.StoreBuilder).
+func StoreFromXML(raw []byte) (*nzbstore.Store, error) {
+	doc, err := Parse(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	return StoreFromDocument(doc), nil
 }

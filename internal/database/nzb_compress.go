@@ -27,6 +27,9 @@ var (
 // compressNZBXML compresses raw NZB XML with zstd. NZB files are repetitive XML
 // so typical compression ratio is ~70-80%.
 func compressNZBXML(src []byte) []byte {
+	if len(src) == 0 {
+		return nil // stored as NULL (store-backed documents keep no XML)
+	}
 	return nzbZstdEncoder.EncodeAll(src, make([]byte, 0, len(src)/4))
 }
 
