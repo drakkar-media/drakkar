@@ -106,6 +106,25 @@ const (
 	PriorityInteractive FetchPriority = 100
 )
 
+type fetchPriorityKey struct{}
+
+// WithFetchPriority marks ctx so reads that would otherwise default to
+// PriorityInteractive (ReadAt -> FetchRange/FetchRangeInfo) run at p
+// instead. Background work that reads through a VirtualMediaFile (health
+// checks reading a container header) used to take the interactive lane and
+// bypass the connection reservation meant to protect playback.
+func WithFetchPriority(ctx context.Context, p FetchPriority) context.Context {
+	return context.WithValue(ctx, fetchPriorityKey{}, p)
+}
+
+// FetchPriorityFrom returns the priority set by WithFetchPriority, or def.
+func FetchPriorityFrom(ctx context.Context, def FetchPriority) FetchPriority {
+	if p, ok := ctx.Value(fetchPriorityKey{}).(FetchPriority); ok {
+		return p
+	}
+	return def
+}
+
 // PrioritySegmentFetcher extends SegmentFetcher with a priority-aware fetch,
 // used by read-ahead so its prefetch requests never outrank the player's
 // interactive reads for the same underlying NNTP connection budget.

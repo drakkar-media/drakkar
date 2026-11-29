@@ -15,6 +15,7 @@ import (
 	"github.com/drakkar-media/drakkar/internal/library"
 	"github.com/drakkar-media/drakkar/internal/maintenance"
 	"github.com/drakkar-media/drakkar/internal/mediaprobe"
+	"github.com/drakkar-media/drakkar/internal/stream"
 	"github.com/drakkar-media/drakkar/internal/workflow"
 	"github.com/rs/zerolog"
 )
@@ -768,7 +769,7 @@ func validatePlayableContainerDirect(ctx context.Context, db *database.DB, virtu
 	data := make([]byte, readLimit)
 	var read int64
 	for read < readLimit {
-		n, readErr := vf.ReadAt(ctx, data[read:], read)
+		n, readErr := vf.ReadAt(stream.WithFetchPriority(ctx, stream.PriorityBackground), data[read:], read)
 		if n > 0 {
 			read += int64(n)
 		}
@@ -831,7 +832,7 @@ func readContainerHeaderDirect(ctx context.Context, db *database.DB, virtualFile
 		return fmt.Errorf("%w: open: %v", errContainerHeaderUnreadable, err)
 	}
 	buf := make([]byte, 12)
-	n, err := vf.ReadAt(ctx, buf, 0)
+	n, err := vf.ReadAt(stream.WithFetchPriority(ctx, stream.PriorityBackground), buf, 0)
 	if err != nil && n < 4 {
 		return fmt.Errorf("%w: read header: %v", errContainerHeaderUnreadable, err)
 	}

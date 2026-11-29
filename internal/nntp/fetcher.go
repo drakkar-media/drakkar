@@ -137,7 +137,7 @@ func (f *SegmentFetcher) Exists(ctx context.Context, messageID string) error {
 // FetchRange fetches segment's requested byte range at interactive priority;
 // see FetchRangeInfoPriority.
 func (f *SegmentFetcher) FetchRange(ctx context.Context, segment stream.SegmentRange) ([]byte, error) {
-	return f.FetchRangePriority(ctx, segment, stream.PriorityInteractive)
+	return f.FetchRangePriority(ctx, segment, stream.FetchPriorityFrom(ctx, stream.PriorityInteractive))
 }
 
 // FetchRangePriority fetches segment's requested byte range at the given
@@ -151,7 +151,7 @@ func (f *SegmentFetcher) FetchRangePriority(ctx context.Context, segment stream.
 // FetchRangeInfo fetches segment's requested byte range at interactive
 // priority; see FetchRangeInfoPriority.
 func (f *SegmentFetcher) FetchRangeInfo(ctx context.Context, segment stream.SegmentRange) ([]byte, stream.SegmentSpan, error) {
-	return f.FetchRangeInfoPriority(ctx, segment, stream.PriorityInteractive)
+	return f.FetchRangeInfoPriority(ctx, segment, stream.FetchPriorityFrom(ctx, stream.PriorityInteractive))
 }
 
 // FetchRangeInfoPriority fetches and decodes segment.MessageID's article,
