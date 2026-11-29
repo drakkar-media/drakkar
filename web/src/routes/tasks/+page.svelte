@@ -25,7 +25,6 @@
   import Button from '#lib/components/Button.svelte';
   import BackupRestorePanel from '#lib/components/BackupRestorePanel.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
-  import * as Table from '#lib/components/ui/table/index.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { api, subscribeEvents } from '#lib/api.js';
   import { confirmed } from '#lib/actions.js';
@@ -120,9 +119,9 @@
     return new Date(iso).toLocaleString('en-GB', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
-  function scheduleFor(task: TaskDef) {
-    return schedules.find((item) => item.id === task.id);
-  }
+  // Derived in a $: statement so the rows re-render when schedules load: a
+  // plain function reading `schedules` is not tracked in legacy mode.
+  $: scheduleById = new Map(schedules.map((item) => [item.id, item]));
 
   $: groups = [...new Set(tasks.map((t) => t.group))];
   $: runningCount = Object.values(running).filter(Boolean).length;
@@ -201,86 +200,64 @@
 </section>
 
 <Panel title="Scheduled Tasks" subtitle="Automated tasks driven by the backend scheduler. IDs match live schedule state.">
-  <Table.Root class="min-w-[880px]">
-    <Table.Header>
-      <Table.Row>
-        <Table.Head class="align-top text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Name</Table.Head>
-        <Table.Head class="align-top text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Interval</Table.Head>
-        <Table.Head class="align-top text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Status</Table.Head>
-        <Table.Head class="align-top text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Last Run</Table.Head>
-        <Table.Head class="align-top text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Action</Table.Head>
-      </Table.Row>
-    </Table.Header>
-    <Table.Body>
-      {#each groups as group}
-        {@const groupTasks = tasks.filter((t) => t.group === group)}
-        {@const collapsed = collapsedGroups.has(group)}
-        <Table.Row
-          class="cursor-pointer select-none"
-          role="button"
-          tabindex={0}
-          aria-expanded={!collapsed}
-          onclick={() => toggleGroup(group)}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              toggleGroup(group);
-            }
-          }}
-        >
-          <Table.Cell colspan={5} class="bg-transparent pt-5 text-xs font-bold uppercase tracking-[0.12em] text-primary">
-            <span class="inline-flex items-center gap-1.5">
-              <svelte:component this={collapsed ? ChevronRight : ChevronDown} size={14} />
-              {group}
-              <span class="font-medium normal-case tracking-normal text-muted-foreground">{groupTasks.length}</span>
-            </span>
-          </Table.Cell>
-        </Table.Row>
-        {#if !collapsed}
-        {#each groupTasks as task}
-          {@const busy = running[task.id]}
-          {@const result = results[task.id]}
-          {@const schedule = scheduleFor(task)}
-          <Table.Row>
-            <Table.Cell class="whitespace-normal align-top">
-              <div class="font-semibold">{task.label}</div>
-              <div class="mt-2 text-sm text-muted-foreground">{task.description}</div>
-              {#if result}
-                <div class="mt-2.5 inline-flex items-center gap-1.5 font-mono text-xs" class:text-status-available={result.ok} class:text-status-failed={!result.ok}>
-                  <svelte:component this={result.ok ? CheckCircle2 : AlertTriangle} size={12} />
-                  <span>{result.detail}</span>
-                </div>
-              {/if}
-            </Table.Cell>
-            <Table.Cell class="align-top text-sm text-muted-foreground">{schedule?.interval ?? task.interval}</Table.Cell>
-            <Table.Cell class="align-top">
-              <!-- A manual run's result wins over "Automated": a failed run of an
-                   automated task used to be shown as plain "Automated". -->
-              {#if busy}
-                <StatusPill tone="warn">Running</StatusPill>
-              {:else if result?.ok}
-                <StatusPill tone="ok">Success</StatusPill>
-              {:else if result && !result.ok}
-                <StatusPill tone="danger">Failed</StatusPill>
-              {:else if schedule?.lastRunState === 'failed' || schedule?.lastRunState === 'error'}
-                <StatusPill tone="danger">Last run failed</StatusPill>
-              {:else if schedule?.automated}
-                <StatusPill tone="ok">Automated</StatusPill>
-              {:else}
-                <StatusPill tone="neutral">Idle</StatusPill>
-              {/if}
-            </Table.Cell>
-            <Table.Cell class="whitespace-normal align-top text-sm text-muted-foreground">
-              {#if result}
-                <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Clock3 size={12} /> {fmtTime(result.ranAt)}</span>
-              {:else if schedule?.lastRunAt}
-                <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Clock3 size={12} /> {fmtTime(schedule.lastRunAt)}</span>
-              {:else}
-                <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground opacity-40">Never</span>
-              {/if}
-            </Table.Cell>
-            <Table.Cell class="align-top">
-              <Button kind="secondary" on:click={() => runTask(task)} disabled={busy || !task.manual}>
+  <div class="hidden grid-cols-[minmax(0,1fr)_6rem_9rem_10rem_7rem] gap-4 border-b border-border px-2 pb-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground md:grid" aria-hidden="true">
+    <span>Name</span><span>Interval</span><span>Status</span><span>Last run</span><span>Action</span>
+  </div>
+  {#each groups as group}
+    {@const groupTasks = tasks.filter((t) => t.group === group)}
+    {@const collapsed = collapsedGroups.has(group)}
+    <button type="button" class="mt-4 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-bold uppercase tracking-[0.12em] text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-expanded={!collapsed} on:click={() => toggleGroup(group)}>
+      <svelte:component this={collapsed ? ChevronRight : ChevronDown} size={14} aria-hidden="true" />
+      {group}
+      <span class="font-medium normal-case tracking-normal text-muted-foreground">{groupTasks.length}</span>
+    </button>
+    {#if !collapsed}
+      {#each groupTasks as task (task.id)}
+        {@const busy = running[task.id]}
+        {@const result = results[task.id]}
+        {@const schedule = scheduleById.get(task.id)}
+        {@const interval = schedule?.interval ?? task.interval}
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 border-b border-white/[0.04] px-2 py-3.5 last:border-b-0 md:grid-cols-[minmax(0,1fr)_6rem_9rem_10rem_7rem] md:items-start">
+          <div class="col-span-2 md:col-span-1">
+            <div class="font-semibold">{task.label}</div>
+            <div class="mt-1.5 text-sm text-muted-foreground">{task.description}</div>
+            {#if result}
+              <div class="mt-2 inline-flex items-center gap-1.5 font-mono text-xs" class:text-status-available={result.ok} class:text-status-failed={!result.ok}>
+                <svelte:component this={result.ok ? CheckCircle2 : AlertTriangle} size={12} aria-hidden="true" />
+                <span>{result.detail}</span>
+              </div>
+            {/if}
+          </div>
+          <div class="text-sm text-muted-foreground">{#if /^\d/.test(interval)}<span class="md:hidden">Every&nbsp;</span>{/if}{interval === '—' ? 'Manual' : interval}</div>
+          <div class="justify-self-end md:justify-self-start">
+            <!-- A manual run's result wins over "Automated": a failed run of an
+                 automated task used to be shown as plain "Automated". -->
+            {#if busy}
+              <StatusPill tone="warn">Running</StatusPill>
+            {:else if result?.ok}
+              <StatusPill tone="ok">Success</StatusPill>
+            {:else if result && !result.ok}
+              <StatusPill tone="danger">Failed</StatusPill>
+            {:else if schedule?.lastRunState === 'failed' || schedule?.lastRunState === 'error'}
+              <StatusPill tone="danger">Last run failed</StatusPill>
+            {:else if schedule?.automated}
+              <StatusPill tone="ok">Automated</StatusPill>
+            {:else}
+              <StatusPill tone="neutral">Idle</StatusPill>
+            {/if}
+          </div>
+          <div class="text-xs text-muted-foreground">
+            {#if result}
+              <span class="inline-flex items-center gap-1.5"><Clock3 size={12} aria-hidden="true" /> {fmtTime(result.ranAt)}</span>
+            {:else if schedule?.lastRunAt}
+              <span class="inline-flex items-center gap-1.5"><Clock3 size={12} aria-hidden="true" /> {fmtTime(schedule.lastRunAt)}</span>
+            {:else}
+              <span class="opacity-60">Never run</span>
+            {/if}
+          </div>
+          <div class="justify-self-end md:justify-self-start">
+            {#if task.manual}
+              <Button kind="secondary" on:click={() => runTask(task)} disabled={busy}>
                 {#if busy}
                   <RefreshCw size={14} class="animate-spin" />
                   Running…
@@ -289,13 +266,12 @@
                   Run
                 {/if}
               </Button>
-            </Table.Cell>
-          </Table.Row>
-        {/each}
-        {/if}
+            {/if}
+          </div>
+        </div>
       {/each}
-    </Table.Body>
-  </Table.Root>
+    {/if}
+  {/each}
 </Panel>
 
 <div class="mt-5">

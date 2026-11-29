@@ -3314,6 +3314,14 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive text match over the whole log line"
+          },
+          {
             "name": "level",
             "in": "query",
             "schema": {

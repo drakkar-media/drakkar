@@ -10,6 +10,7 @@
    * re-trigger; see inline comments below for why this shape was chosen.
    */
   import { onMount } from 'svelte';
+  import { debounce } from '#lib/debounce.js';
   import { getSearchParam, setSearchParams } from '#lib/urlState.js';
   import Download from '@lucide/svelte/icons/download';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -18,7 +19,6 @@
   import Button from '#lib/components/Button.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import Alert from '#lib/components/Alert.svelte';
-  import * as Table from '#lib/components/ui/table/index.js';
   import * as Select from '#lib/components/ui/select/index.js';
   import { api } from '#lib/api.js';
 
@@ -47,7 +47,7 @@
     loading = true;
     loadError = '';
     try {
-      const data = await api.logs({ page, pageSize, level: levelFilter !== 'all' ? levelFilter : undefined });
+      const data = await api.logs({ page, pageSize, level: levelFilter !== 'all' ? levelFilter : undefined, q: term.trim() || undefined });
       total = data.total ?? 0;
       const lines = data.lines ?? [];
       // Parse inline and assign a fresh array so Svelte detects the change.
@@ -95,14 +95,26 @@
     return level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'default';
   }
 
-  // Compute filtered directly in a $: statement that only depends on one signal.
-  $: filtered = entries
-    .filter(entry => {
-      if (levelFilter !== 'all' && entry.level !== levelFilter) return false;
-      if (!term) return true;
-      return `${entry.service} ${entry.message} ${entry.raw}`.toLowerCase().includes(term.toLowerCase());
-    })
-    .sort((a, b) => b.time.localeCompare(a.time));
+  // Level and text filtering happen server-side across the whole recent log.
+  $: filtered = entries.slice().sort((a, b) => b.time.localeCompare(a.time));
+
+  // Fields beyond time/level/service/message, shown when a row is expanded.
+  function extraFields(raw: string): [string, string][] {
+    try {
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      return Object.entries(obj)
+        .filter(([k]) => !['time', 'level', 'message', 'msg', 'service'].includes(k))
+        .map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]);
+    } catch {
+      return [];
+    }
+  }
+
+  const searchLater = debounce(() => {
+    page = 1;
+    setSearchParams({ q: term.trim() || null });
+    void load();
+  }, 400);
 
   function changeLevel() {
     page = 1;
@@ -147,7 +159,7 @@
 <div class="mb-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto]">
   <div class="flex h-11 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
     <Search size={14} />
-    <input bind:value={term} on:change={() => setSearchParams({ q: term.trim() || null })} placeholder="Search this page — time, service, request IDs…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" />
+    <input bind:value={term} on:input={searchLater} type="search" aria-label="Search logs" placeholder="Search logs — message, service, request IDs…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" />
   </div>
   <Select.Root type="single" bind:value={levelFilter} onValueChange={changeLevel}>
     <Select.Trigger class="!h-11 w-full">
@@ -168,42 +180,44 @@
   <Pagination {page} {totalPages} on:change={changePage} />
 </div>
 
-<div class="rounded-2xl border border-border bg-background/60">
-  <Table.Root class="min-w-[760px]">
-    <Table.Header class="border-b border-border">
-      <Table.Row>
-        <Table.Head class="w-35 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Time</Table.Head>
-        <Table.Head class="w-18 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Level</Table.Head>
-        <Table.Head class="w-40 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Service</Table.Head>
-        <Table.Head class="min-w-50 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Message</Table.Head>
-      </Table.Row>
-    </Table.Header>
-    <Table.Body>
-      {#if loading && entries.length === 0}
-        <Table.Row><Table.Cell colspan={4} class="p-8 text-center text-sm text-muted-foreground">Loading…</Table.Cell></Table.Row>
-      {:else if filtered.length === 0}
-        <Table.Row><Table.Cell colspan={4} class="p-8 text-center text-sm text-muted-foreground">No log entries match the current filter.</Table.Cell></Table.Row>
-      {:else}
-        {#each filtered as entry, i (i)}
-          <Table.Row
-            class="border-b border-white/[0.04] last:border-b-0 {levelTone(entry.level) === 'error' ? 'bg-status-failed/6' : levelTone(entry.level) === 'warn' ? 'bg-status-warning/6' : ''}"
-          >
-            <Table.Cell class="w-35 whitespace-nowrap align-top font-mono text-xs text-muted-foreground">{fmtDate(entry.time)}</Table.Cell>
-            <Table.Cell class="w-18 align-top">
-              <span
-                class="inline-block rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] {entry.level === 'error' ? 'bg-status-failed/20 text-status-failed'
-                  : entry.level === 'warn' ? 'bg-status-warning/20 text-status-warning'
-                  : entry.level === 'info' ? 'bg-status-unreleased/15 text-status-unreleased'
-                  : 'bg-muted-foreground/15 text-muted-foreground'}"
-              >{(entry.level || '?').toUpperCase()}</span>
-            </Table.Cell>
-            <Table.Cell class="w-40 whitespace-nowrap align-top font-mono text-xs text-muted-foreground">{entry.service || '—'}</Table.Cell>
-            <Table.Cell class="min-w-50 whitespace-normal align-top text-sm">{entry.message}</Table.Cell>
-          </Table.Row>
-        {/each}
-      {/if}
-    </Table.Body>
-  </Table.Root>
+<div class="overflow-hidden rounded-2xl border border-border bg-background/60">
+  <div class="hidden grid-cols-[9rem_5rem_10rem_1fr] gap-3 border-b border-border px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground md:grid" aria-hidden="true">
+    <span>Time</span><span>Level</span><span>Service</span><span>Message</span>
+  </div>
+  {#if loading && entries.length === 0}
+    <div class="p-8 text-center text-sm text-muted-foreground">Loading…</div>
+  {:else if filtered.length === 0}
+    <div class="p-8 text-center text-sm text-muted-foreground">No log entries match the current filter.</div>
+  {:else}
+    {#each filtered as entry, i (i)}
+      <details class="group border-b border-white/[0.04] last:border-b-0 {levelTone(entry.level) === 'error' ? 'bg-status-failed/6' : levelTone(entry.level) === 'warn' ? 'bg-status-warning/6' : ''}">
+        <summary class="grid cursor-pointer list-none grid-cols-[auto_auto_1fr] items-start gap-x-3 gap-y-1 px-4 py-2.5 outline-none hover:bg-white/[0.02] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 md:grid-cols-[9rem_5rem_10rem_1fr] [&::-webkit-details-marker]:hidden">
+          <span class="whitespace-nowrap font-mono text-xs text-muted-foreground">{fmtDate(entry.time)}</span>
+          <span>
+            <span
+              class="inline-block rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] {entry.level === 'error' ? 'bg-status-failed/20 text-status-failed'
+                : entry.level === 'warn' ? 'bg-status-warning/20 text-status-warning'
+                : entry.level === 'info' ? 'bg-status-unreleased/15 text-status-unreleased'
+                : 'bg-muted-foreground/15 text-muted-foreground'}"
+            >{(entry.level || '?').toUpperCase()}</span>
+          </span>
+          <span class="truncate font-mono text-xs text-muted-foreground">{entry.service || '—'}</span>
+          <span class="col-span-3 break-words text-sm md:col-span-1">{entry.message}</span>
+        </summary>
+        <div class="px-4 pb-3">
+          {#if extraFields(entry.raw).length}
+            <dl class="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-3 gap-y-1 rounded-lg bg-muted/30 p-3 font-mono text-xs">
+              {#each extraFields(entry.raw) as [k, v]}
+                <dt class="text-muted-foreground">{k}</dt><dd class="break-all">{v}</dd>
+              {/each}
+            </dl>
+          {:else}
+            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-muted/30 p-3 font-mono text-xs">{entry.raw}</pre>
+          {/if}
+        </div>
+      </details>
+    {/each}
+  {/if}
 </div>
 
 <div class="my-2.5 flex items-center justify-between gap-3">

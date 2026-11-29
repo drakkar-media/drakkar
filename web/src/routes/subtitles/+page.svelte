@@ -34,9 +34,9 @@
   const pageSize = 25;
   let loading = true;
   let busy: Record<string, boolean> = {};
-  function isBusy(key: string): boolean {
-    return !!busy[key];
-  }
+  // Reactive so templates re-render when `busy` changes; a plain function
+  // reading it is not tracked in legacy mode and buttons never disabled.
+  $: isBusy = (key: string): boolean => !!busy[key];
   function setBusy(key: string, value: boolean) {
     busy = { ...busy, [key]: value };
   }

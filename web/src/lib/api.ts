@@ -297,8 +297,9 @@ export const api = {
   runHealthCheck: () => request<QueuedResult>('/api/health/check', { method: 'POST' }),
   backfillMetadata: () => request<QueuedResult>('/api/library/backfill-metadata', { method: 'POST' }),
   fillMissingEpisodes: () => request<QueuedResult>('/api/library/fill-missing-episodes', { method: 'POST' }),
-  logs: (opts?: { page?: number; pageSize?: number; level?: string }) => {
+  logs: (opts?: { page?: number; pageSize?: number; level?: string; q?: string }) => {
     const params = new URLSearchParams();
+    if (opts?.q) params.set('q', opts.q);
     if (opts?.page) params.set('page', String(opts.page));
     if (opts?.pageSize) params.set('pageSize', String(opts.pageSize));
     if (opts?.level) params.set('level', opts.level);

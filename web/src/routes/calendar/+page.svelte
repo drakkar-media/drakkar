@@ -269,8 +269,43 @@
   </div>
 </div>
 
+<!-- Status legend -->
+<div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+  <span class="inline-flex items-center gap-1.5"><span class="status-bar-available size-1.5 rounded-full"></span>Available</span>
+  <span class="inline-flex items-center gap-1.5"><span class="status-bar-warning size-1.5 rounded-full"></span>In progress</span>
+  <span class="inline-flex items-center gap-1.5"><span class="status-bar-missing size-1.5 rounded-full"></span>Failed</span>
+  <span class="inline-flex items-center gap-1.5"><span class="size-1.5 rounded-full border border-muted-foreground/50"></span>Not yet downloaded</span>
+</div>
+
+<!-- Mobile: agenda list of days with releases -->
+<div class="md:hidden">
+  {#if loading && entries.length === 0}
+    <div class="p-8 text-center text-sm text-muted-foreground">Loading…</div>
+  {:else}
+    <ol class="grid gap-3">
+      {#each grid.filter((d) => d.inMonth && d.entries.length > 0) as day (day.date)}
+        <li class="rounded-xl border bg-card/60 p-3 {day.isToday ? 'border-primary/40' : 'border-border'}">
+          <div class="mb-2 text-xs font-bold uppercase tracking-wide {day.isToday ? 'text-primary' : 'text-muted-foreground'}">
+            {day.isToday ? 'Today · ' : ''}{longDate(day.date)}
+          </div>
+          <div class="grid gap-1.5">
+            {#each day.entries as entry (entry.id)}
+              <button type="button" class="flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left {TYPE_STYLE[entry.type === 'tv' ? 'episode' : entry.type] ?? ''}" on:click={() => (selected = entry)}>
+                <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                  {entry.title}{#if episodeCode(entry)}<span class="font-medium opacity-75">&nbsp;· {episodeCode(entry)}</span>{/if}
+                </span>
+                <span class="shrink-0 text-[11px] opacity-80">{statusLabel(entry)}</span>
+              </button>
+            {/each}
+          </div>
+        </li>
+      {/each}
+    </ol>
+  {/if}
+</div>
+
 <!-- Calendar grid -->
-<div class="overflow-hidden rounded-[22px] border border-border bg-card/60 transition-opacity {loading ? 'pointer-events-none opacity-65' : ''}">
+<div class="hidden overflow-hidden md:block rounded-[22px] border border-border bg-card/60 transition-opacity {loading ? 'pointer-events-none opacity-65' : ''}">
   <div class="grid grid-cols-7 border-b border-white/[0.06] bg-background/40">
     {#each ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] as d}
       <div class="px-1 py-2.5 text-center text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">{d}</div>

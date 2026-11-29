@@ -119,9 +119,9 @@
   // button on a completely different episode (or the season/top-level
   // actions) for the duration of the unrelated request.
   let busy: Record<string, boolean> = {};
-  function isBusy(key: string): boolean {
-    return !!busy[key];
-  }
+  // Reactive so templates re-render when `busy` changes; a plain function
+  // reading it is not tracked in legacy mode and buttons never disabled.
+  $: isBusy = (key: string): boolean => !!busy[key];
   function setBusy(key: string, value: boolean) {
     busy = { ...busy, [key]: value };
   }

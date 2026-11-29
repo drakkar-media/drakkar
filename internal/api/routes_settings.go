@@ -155,6 +155,9 @@ func (d *routerDeps) mountSettingsRoutes(r chi.Router) {
 			page = n
 		}
 		levelFilter := strings.ToLower(r.URL.Query().Get("level"))
+		// q: case-insensitive text match over the whole line (message,
+		// service, request ids...), applied before paging.
+		textFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 		logFile := config.DefaultLogsPath + "/drakkar.log"
 		data, err := readRecentLogTail(logFile, logTailScanBytes)
 		if err != nil {
@@ -175,7 +178,11 @@ func (d *routerDeps) mountSettingsRoutes(r chi.Router) {
 			if line == "" {
 				continue
 			}
-			if levelFilter != "" && !strings.Contains(strings.ToLower(line), `"level":"`+levelFilter+`"`) {
+			lower := strings.ToLower(line)
+			if levelFilter != "" && !strings.Contains(lower, `"level":"`+levelFilter+`"`) {
+				continue
+			}
+			if textFilter != "" && !strings.Contains(lower, textFilter) {
 				continue
 			}
 			matched = append(matched, LogLine{Raw: line})
