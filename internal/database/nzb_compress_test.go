@@ -15,7 +15,7 @@ var nzbCompressionBenchmarkSink []byte
 func TestCompressNZBXMLRoundTrip(t *testing.T) {
 	src := benchmarkNZBXML(1 << 20)
 	compressed := compressNZBXML(src)
-	if !IsNZBXMLCompressed(compressed) {
+	if !bytes.HasPrefix(compressed, zstdMagic) {
 		t.Fatal("compressed NZB does not contain zstd frame magic")
 	}
 	if len(compressed) >= len(src) {

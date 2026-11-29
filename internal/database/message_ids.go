@@ -2,7 +2,6 @@ package database
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -64,71 +63,3 @@ func unpackMessageIDs(packed []byte, legacyRaw string) ([]string, error) {
 	return out, nil
 }
 
-// RestoreNZBFileMessageIDs converts rows written by v0.3.42 back to the
-// legacy text[] representation. The packed bytea copy remains a temporary read
-// fallback only; text arrays compress better in PostgreSQL custom-format dumps.
-func (db *DB) RestoreNZBFileMessageIDs(ctx context.Context) (int64, error) {
-	const batchSize = 1000
-	var total int64
-	for {
-		rows, err := db.SQL.QueryContext(ctx, `
-			select id, message_ids_packed, coalesce(message_ids::text, '{}')
-			from nzb_files
-			where message_ids_packed is not null
-			order by id
-			limit $1`, batchSize)
-		if err != nil {
-			return total, err
-		}
-		type item struct {
-			id     int64
-			packed []byte
-			raw    string
-		}
-		batch := make([]item, 0, batchSize)
-		for rows.Next() {
-			var id int64
-			var packed []byte
-			var raw string
-			if err := rows.Scan(&id, &packed, &raw); err != nil {
-				_ = rows.Close()
-				return total, err
-			}
-			batch = append(batch, item{id: id, packed: packed, raw: raw})
-		}
-		if err := rows.Close(); err != nil {
-			return total, err
-		}
-		if len(batch) == 0 {
-			return total, nil
-		}
-		for _, row := range batch {
-			if err := ctx.Err(); err != nil {
-				return total, err
-			}
-			ids, err := unpackMessageIDs(row.packed, row.raw)
-			if err != nil {
-				return total, err
-			}
-			if len(ids) == 0 {
-				continue
-			}
-			res, err := db.SQL.ExecContext(ctx, `
-				update nzb_files
-				set message_ids = $2,
-				    message_id_count = $3,
-				    message_ids_packed = null
-				where id = $1
-				  and message_ids_packed is not null`,
-				row.id, pgTextArray(ids), len(ids))
-			if err != nil {
-				return total, err
-			}
-			affected, err := res.RowsAffected()
-			if err != nil {
-				return total, err
-			}
-			total += affected
-		}
-	}
-}

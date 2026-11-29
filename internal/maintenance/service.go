@@ -25,7 +25,6 @@ type Repository interface {
 	TouchMaintenanceCursor(ctx context.Context, taskName string, cursor string) error
 	PruneStaleReleaseCandidates(ctx context.Context, olderThan time.Duration) (int64, error)
 	PruneOrphanedSelectedReleases(ctx context.Context, olderThan time.Duration) (int64, error)
-	RestoreNZBFileMessageIDs(ctx context.Context) (int64, error)
 }
 
 // releaseCandidateRetention is how long an unselected, unreferenced
@@ -189,17 +188,6 @@ func (s *Service) PruneStaleReleaseCandidates(ctx context.Context) (Result, erro
 func (s *Service) PruneOrphanedSelectedReleases(ctx context.Context) (Result, error) {
 	deleted, err := s.repo.PruneOrphanedSelectedReleases(ctx, orphanedSelectedReleaseRetention)
 	result := Result{TaskName: "orphaned-selected-releases", DeletedRows: int(deleted)}
-	if err != nil {
-		return result, err
-	}
-	return result, s.repo.TouchMaintenanceCursor(ctx, result.TaskName, time.Now().UTC().Format(time.RFC3339))
-}
-
-// RestoreNZBFileMessageIDs moves message IDs written in the temporary packed
-// format back to the legacy text[] column used by the rest of the system.
-func (s *Service) RestoreNZBFileMessageIDs(ctx context.Context) (Result, error) {
-	updated, err := s.repo.RestoreNZBFileMessageIDs(ctx)
-	result := Result{TaskName: "restore-nzb-message-ids", DeletedRows: int(updated)}
 	if err != nil {
 		return result, err
 	}

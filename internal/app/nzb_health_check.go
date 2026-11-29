@@ -66,10 +66,6 @@ func (s *maintenanceOpsService) PruneOrphanedSelectedReleases(ctx context.Contex
 	return s.base.PruneOrphanedSelectedReleases(ctx)
 }
 
-func (s *maintenanceOpsService) RestoreNZBFileMessageIDs(ctx context.Context) (maintenance.Result, error) {
-	return s.base.RestoreNZBFileMessageIDs(ctx)
-}
-
 // TryStartDeepNZBHealthCheck reserves the process-wide deep-health worker and
 // returns its bounded, resumable sweep step. Scheduled and API callers must
 // invoke the returned function exactly once; it releases the reservation when
