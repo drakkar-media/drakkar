@@ -154,6 +154,16 @@ func (db *DB) GetQualityProfileByName(ctx context.Context, name string) (Quality
 	return scanProfile(row)
 }
 
+// GetQualityProfileByID looks up a quality profile by id.
+//
+// Errors:
+//   - sql.ErrNoRows: no profile with the given id exists.
+func (db *DB) GetQualityProfileByID(ctx context.Context, id int64) (QualityProfile, error) {
+	row := db.SQL.QueryRowContext(ctx,
+		`SELECT`+profileSelectCols+`FROM quality_profiles WHERE id=$1`, id)
+	return scanProfile(row)
+}
+
 // UpsertQualityProfile creates a new profile (p.ID == 0) or updates an
 // existing one by id (p.ID > 0).
 //

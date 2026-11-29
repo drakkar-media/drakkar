@@ -3099,11 +3099,27 @@
               ],
               "default": "all"
             }
+          },
+          {
+            "name": "profileId",
+            "in": "query",
+            "description": "Quality profile id to score results against (overrides libraryItemId and the default).",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "libraryItemId",
+            "in": "query",
+            "description": "Score against this library item's quality profile.",
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Search results with score, resolution, source, codec"
+            "description": "{items, profileId, profileName}: results scored against the resolved quality profile; results the profile rejects carry rejected=true and rejectReason"
           }
         }
       }

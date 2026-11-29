@@ -187,7 +187,7 @@ type WorkflowService interface {
 	FillMissingEpisodes(ctx context.Context) (workflow.FillMissingEpisodesResult, error)
 	PrioritizeTVShowMissing(ctx context.Context, tvShowID int64) (workflow.PrioritizeTVShowResult, error)
 	SearchUpgrades(ctx context.Context) (workflow.UpgradeSearchResult, error)
-	ManualSearch(ctx context.Context, query string) ([]workflow.ManualSearchItem, error)
+	ManualSearch(ctx context.Context, query string, opts workflow.ManualSearchOptions) (workflow.ManualSearchResult, error)
 	ManualImport(ctx context.Context, libraryItemID int64, title, externalURL, indexerName, resolution string, sizeBytes int64, score int) (workflow.ReleaseActionResult, error)
 	ImportNZBFromPush(ctx context.Context, content io.Reader, filename, mediaType string) (string, error)
 	ResetLibraryItem(ctx context.Context, libraryItemID int64) error
@@ -2337,7 +2337,24 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		// hanging until the proxy kills the connection with an opaque 524.
 		searchCtx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
-		candidates, err := workflowSvc.ManualSearch(workflow.WithForceSearch(searchCtx), q)
+		opts := workflow.ManualSearchOptions{Kind: r.URL.Query().Get("kind")}
+		if v := r.URL.Query().Get("profileId"); v != "" {
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id < 0 {
+				respondError(w, http.StatusBadRequest, errors.New("invalid profileId"))
+				return
+			}
+			opts.ProfileID = id
+		}
+		if v := r.URL.Query().Get("libraryItemId"); v != "" {
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id < 0 {
+				respondError(w, http.StatusBadRequest, errors.New("invalid libraryItemId"))
+				return
+			}
+			opts.LibraryItemID = id
+		}
+		result, err := workflowSvc.ManualSearch(workflow.WithForceSearch(searchCtx), q, opts)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				respondError(w, http.StatusGatewayTimeout, errors.New("manual search timed out — try a narrower query"))
@@ -2346,7 +2363,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"items": candidates})
+		respondJSON(w, http.StatusOK, result)
 	})
 	r.Post("/api/library/{id}/manual-import", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {

@@ -57,6 +57,7 @@ type Repository interface {
 	DetectMovieSearchConflict(ctx context.Context, libraryItemID int64) (string, error)
 	GetDefaultQualityProfile(ctx context.Context) (database.QualityProfile, error)
 	GetQualityProfileByName(ctx context.Context, name string) (database.QualityProfile, error)
+	GetQualityProfileByID(ctx context.Context, id int64) (database.QualityProfile, error)
 	GetLibraryItemQualityProfile(ctx context.Context, libraryItemID int64) (*database.QualityProfile, error)
 	ListQualityDefinitions(ctx context.Context) ([]database.QualityDefinition, error)
 	GetLibrarySearchInput(ctx context.Context, libraryItemID int64) (database.LibrarySearchInput, error)
@@ -5262,8 +5263,8 @@ func parseCandidate(item hydra.SearchResult, history database.CandidateHistory, 
 	return ranking.Candidate{
 		Title:              item.Title,
 		SizeBytes:          item.SizeBytes,
-		Resolution:         detectOne(titleLower, "2160p", "1080p", "720p", "576p", "480p"),
-		Source:             detectOne(titleLower, "web-dl", "webrip", "bluray", "remux", "hdtv", "cam", "camrip", "hdcam", "telesync", "telecine", "ts", "tc"),
+		Resolution:         detectResolution(titleLower),
+		Source:             detectSource(titleLower),
 		Codec:              detectOne(titleLower, "x265", "h265", "x264", "h264", "av1"),
 		Language:           detectLanguage(titleLower),
 		Indexer:            item.Indexer,
@@ -5290,26 +5291,7 @@ func (s *Service) SetDefaultProfileNames(movie, tv string) {
 func (s *Service) profilePreferencesForItem(ctx context.Context, libraryItemID int64, mediaType string) ranking.Preferences {
 	if libraryItemID > 0 {
 		if p, err := s.repo.GetLibraryItemQualityProfile(ctx, libraryItemID); err == nil && p != nil {
-			return ranking.Preferences{
-				Resolutions:                     append([]string(nil), p.Resolutions...),
-				Sources:                         append([]string(nil), p.Sources...),
-				Codecs:                          append([]string(nil), p.Codecs...),
-				Languages:                       append([]string(nil), p.Languages...),
-				AudioFormats:                    append([]string(nil), p.AudioFormats...),
-				HdrFormats:                      append([]string(nil), p.HdrFormats...),
-				ExcludePatterns:                 append([]string(nil), p.ExcludePatterns...),
-				PreferProper:                    p.PreferProper,
-				PreferRepack:                    p.PreferRepack,
-				RejectCam:                       p.RejectCam,
-				MinimumUpgradeCustomFormatScore: p.MinimumUpgradeCustomFormatScore,
-				MinMBPerMinute:                  p.MinMBPerMinute,
-				MaxMBPerMinute:                  p.MaxMBPerMinute,
-				TierMBPerMinuteLimits:           s.loadTierSizeLimits(ctx, mediaType),
-				MinimumAgeHours:                 p.MinimumAgeHours,
-				CutoffResolution:                p.CutoffResolution,
-				CustomFormats:                   s.loadCustomFormats(ctx),
-				BlockRules:                      s.loadBlockRules(ctx),
-			}
+			return s.preferencesFromProfile(ctx, *p, mediaType)
 		}
 	}
 	return s.defaultProfilePreferences(ctx, mediaType)
@@ -5353,32 +5335,39 @@ func (s *Service) defaultProfilePreferences(ctx context.Context, mediaType strin
 		return ranking.Preferences{RejectCam: true}
 	}
 
-	prefs := ranking.Preferences{
-		Resolutions:                     append([]string(nil), profile.Resolutions...),
-		Sources:                         append([]string(nil), profile.Sources...),
-		Codecs:                          append([]string(nil), profile.Codecs...),
-		Languages:                       append([]string(nil), profile.Languages...),
-		AudioFormats:                    append([]string(nil), profile.AudioFormats...),
-		HdrFormats:                      append([]string(nil), profile.HdrFormats...),
-		ExcludePatterns:                 append([]string(nil), profile.ExcludePatterns...),
-		PreferProper:                    profile.PreferProper,
-		PreferRepack:                    profile.PreferRepack,
-		RejectCam:                       profile.RejectCam,
-		MinimumUpgradeCustomFormatScore: profile.MinimumUpgradeCustomFormatScore,
-		MinMBPerMinute:                  profile.MinMBPerMinute,
-		MaxMBPerMinute:                  profile.MaxMBPerMinute,
-		TierMBPerMinuteLimits:           s.loadTierSizeLimits(ctx, mediaType),
-		MinimumAgeHours:                 profile.MinimumAgeHours,
-		CutoffResolution:                profile.CutoffResolution,
-		CustomFormats:                   s.loadCustomFormats(ctx),
-		BlockRules:                      s.loadBlockRules(ctx),
-	}
+	prefs := s.preferencesFromProfile(ctx, profile, mediaType)
 
 	s.profileCacheMu.Lock()
 	s.profileCachedPrefs[mediaType] = prefs
 	s.profileCacheAt[mediaType] = time.Now()
 	s.profileCacheMu.Unlock()
 	return prefs
+}
+
+// preferencesFromProfile converts a stored quality profile into ranking
+// preferences, adding the global custom formats, block rules and per-tier
+// size limits that every search applies on top of the profile itself.
+func (s *Service) preferencesFromProfile(ctx context.Context, p database.QualityProfile, mediaType string) ranking.Preferences {
+	return ranking.Preferences{
+		Resolutions:                     append([]string(nil), p.Resolutions...),
+		Sources:                         append([]string(nil), p.Sources...),
+		Codecs:                          append([]string(nil), p.Codecs...),
+		Languages:                       append([]string(nil), p.Languages...),
+		AudioFormats:                    append([]string(nil), p.AudioFormats...),
+		HdrFormats:                      append([]string(nil), p.HdrFormats...),
+		ExcludePatterns:                 append([]string(nil), p.ExcludePatterns...),
+		PreferProper:                    p.PreferProper,
+		PreferRepack:                    p.PreferRepack,
+		RejectCam:                       p.RejectCam,
+		MinimumUpgradeCustomFormatScore: p.MinimumUpgradeCustomFormatScore,
+		MinMBPerMinute:                  p.MinMBPerMinute,
+		MaxMBPerMinute:                  p.MaxMBPerMinute,
+		TierMBPerMinuteLimits:           s.loadTierSizeLimits(ctx, mediaType),
+		MinimumAgeHours:                 p.MinimumAgeHours,
+		CutoffResolution:                p.CutoffResolution,
+		CustomFormats:                   s.loadCustomFormats(ctx),
+		BlockRules:                      s.loadBlockRules(ctx),
+	}
 }
 
 // loadTierSizeLimits returns a map from resolution → [minMB, maxMB] built from
@@ -5696,6 +5685,39 @@ func sabPushIdempotencyKey(content []byte, mediaType string) string {
 		scope = "unknown"
 	}
 	return fmt.Sprintf("sabnzbd-push:%s:%x", scope, digest)
+}
+
+// reUHDToken matches a standalone "4k" or "uhd" token: many 2160p releases
+// are named "...UHD.BluRay..." or "...4K.HDR..." without "2160p".
+var reUHDToken = regexp.MustCompile(`(^|[^a-z0-9])(4k|uhd)([^a-z0-9]|$)`)
+
+// detectResolution returns the resolution token in a lowercased release
+// title. An explicit "2160p"/"1080p"/... always wins; "4k"/"uhd" only counts
+// when no explicit resolution is present.
+func detectResolution(titleLower string) string {
+	if r := detectOne(titleLower, "2160p", "1080p", "720p", "576p", "480p"); r != "" {
+		return r
+	}
+	if reUHDToken.MatchString(titleLower) {
+		return "2160p"
+	}
+	return ""
+}
+
+// reCamSourceToken matches cam-type source tokens only as whole words, so
+// "ghosts" or "watch" no longer parse as a "ts"/"tc" (telesync/telecine)
+// source and lose their WEB/streaming-service source score.
+var reCamSourceToken = regexp.MustCompile(`(?:^|[^a-z0-9])(camrip|hdcam|cam|telesync|telecine|ts|tc)(?:[^a-z0-9]|$)`)
+
+// detectSource returns the release source parsed from a lowercased title.
+func detectSource(titleLower string) string {
+	if src := detectOne(titleLower, "web-dl", "webrip", "bluray", "remux", "hdtv"); src != "" {
+		return src
+	}
+	if m := reCamSourceToken.FindStringSubmatch(titleLower); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func detectOne(title string, options ...string) string {
@@ -6267,31 +6289,106 @@ func (s *Service) PrioritizeTVShowMissing(ctx context.Context, tvShowID int64) (
 
 // ManualSearchItem is one result from a free-text Hydra search.
 type ManualSearchItem struct {
-	Title       string `json:"title"`
-	ExternalURL string `json:"externalUrl"`
-	Indexer     string `json:"indexer"`
-	SizeBytes   int64  `json:"sizeBytes"`
-	Score       int    `json:"score"`
-	Resolution  string `json:"resolution,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Codec       string `json:"codec,omitempty"`
-	Audio       string `json:"audio,omitempty"`
-	HDR         string `json:"hdr,omitempty"`
+	Title        string `json:"title"`
+	ExternalURL  string `json:"externalUrl"`
+	Indexer      string `json:"indexer"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	Score        int    `json:"score"`
+	Rejected     bool   `json:"rejected,omitempty"`
+	RejectReason string `json:"rejectReason,omitempty"`
+	Resolution   string `json:"resolution,omitempty"`
+	Source       string `json:"source,omitempty"`
+	Codec        string `json:"codec,omitempty"`
+	Audio        string `json:"audio,omitempty"`
+	HDR          string `json:"hdr,omitempty"`
 }
 
-// ManualSearch queries NZBHydra2 with a free-text query and returns scored candidates.
-// When the query contains a specific episode token (SxxExx), results for other episodes
-// are filtered out — only the requested episode and season packs are returned.
-func (s *Service) ManualSearch(ctx context.Context, query string) ([]ManualSearchItem, error) {
+// ManualSearchOptions selects the quality profile a manual search is scored
+// against. ProfileID wins; otherwise LibraryItemID uses that item's own
+// profile (or its media-type default); otherwise Kind ("movie"/"tv") or an
+// SxxExx token in the query picks the movie or TV default profile.
+type ManualSearchOptions struct {
+	ProfileID     int64
+	LibraryItemID int64
+	Kind          string
+}
+
+// ManualSearchResult is a scored manual search plus the profile it was
+// scored against (empty when no profile could be resolved).
+type ManualSearchResult struct {
+	Items       []ManualSearchItem `json:"items"`
+	ProfileID   int64              `json:"profileId,omitempty"`
+	ProfileName string             `json:"profileName,omitempty"`
+}
+
+var reManualSearchSeason = regexp.MustCompile(`(?i)\bs\d{1,2}(e\d{1,3})?\b`)
+
+// manualSearchProfile resolves the profile and ranking preferences for a
+// manual search. It falls back to RejectCam-only scoring (the old behaviour)
+// when no profile exists at all.
+func (s *Service) manualSearchProfile(ctx context.Context, query string, opts ManualSearchOptions) (database.QualityProfile, ranking.Preferences, bool) {
+	mediaType := "movie"
+	if opts.Kind == "tv" || (opts.Kind != "movie" && reManualSearchSeason.MatchString(query)) {
+		mediaType = "episode"
+	}
+	if opts.ProfileID > 0 {
+		if p, err := s.repo.GetQualityProfileByID(ctx, opts.ProfileID); err == nil {
+			return p, s.preferencesFromProfile(ctx, p, mediaType), true
+		}
+	}
+	if opts.LibraryItemID > 0 {
+		if input, err := s.repo.GetLibrarySearchInput(ctx, opts.LibraryItemID); err == nil && input.MediaType != "" {
+			mediaType = input.MediaType
+		}
+		if p, err := s.repo.GetLibraryItemQualityProfile(ctx, opts.LibraryItemID); err == nil && p != nil {
+			return *p, s.preferencesFromProfile(ctx, *p, mediaType), true
+		}
+	}
+	name := s.movieProfileName
+	if mediaType == "episode" && s.tvProfileName != "" {
+		name = s.tvProfileName
+	}
+	var p database.QualityProfile
+	err := sql.ErrNoRows
+	if name != "" {
+		p, err = s.repo.GetQualityProfileByName(ctx, name)
+	}
+	if err != nil {
+		p, err = s.repo.GetDefaultQualityProfile(ctx)
+	}
+	if err != nil || p.ID == 0 {
+		return database.QualityProfile{}, ranking.Preferences{
+			RejectCam:     true,
+			CustomFormats: s.loadCustomFormats(ctx),
+			BlockRules:    s.loadBlockRules(ctx),
+		}, false
+	}
+	return p, s.preferencesFromProfile(ctx, p, mediaType), true
+}
+
+// ManualSearch queries NZBHydra2 with a free-text query and returns candidates
+// scored against a quality profile (see ManualSearchOptions). Releases the
+// profile rejects are still returned, flagged Rejected, so the user can see
+// why a result ranks last instead of it silently vanishing.
+// When the query contains a specific episode token (SxxExx), results for other
+// episodes are filtered out — only the requested episode and season packs are
+// returned.
+func (s *Service) ManualSearch(ctx context.Context, query string, opts ManualSearchOptions) (ManualSearchResult, error) {
 	if s == nil || s.hydra == nil || query == "" {
-		return nil, nil
+		return ManualSearchResult{Items: []ManualSearchItem{}}, nil
 	}
 	results, err := s.searchHydraWithRetry(ctx, hydra.SearchRequest{
 		Query:     query,
 		MediaType: "search",
 	})
 	if err != nil {
-		return nil, err
+		return ManualSearchResult{}, err
+	}
+
+	profile, prefs, hasProfile := s.manualSearchProfile(ctx, query, opts)
+	res := ManualSearchResult{Items: make([]ManualSearchItem, 0, len(results))}
+	if hasProfile {
+		res.ProfileID, res.ProfileName = profile.ID, profile.Name
 	}
 
 	// Parse SxxExx from query so we can drop wrong-episode results.
@@ -6301,15 +6398,14 @@ func (s *Service) ManualSearch(ctx context.Context, query string) ([]ManualSearc
 		filterEpisode, _ = strconv.Atoi(m[2])
 	}
 
-	out := make([]ManualSearchItem, 0, len(results))
 	for _, r := range results {
 		titleLower := strings.ToLower(r.Title)
 		// Drop results that clearly belong to a different season -- including
 		// season-PACK titles with no episode token at all, which
 		// hasWrongEpisodeToken deliberately lets through untouched (see its
-		// own doc comment). Confirmed live: a "Lioness.2023.S02..." season-2
-		// pack scored as a good match for a season-1 episode-1 manual search,
-		// since nothing here ever checked the season token at all.
+		// own doc comment). Confirmed live: a season-2 pack scored as a good
+		// match for a season-1 episode-1 manual search, since nothing here
+		// ever checked the season token at all.
 		if filterSeason > 0 && hasWrongSeasonToken(titleLower, filterSeason) {
 			continue
 		}
@@ -6317,42 +6413,26 @@ func (s *Service) ManualSearch(ctx context.Context, query string) ([]ManualSearc
 		if filterEpisode > 0 && hasWrongEpisodeToken(titleLower, filterSeason, filterEpisode) {
 			continue
 		}
-		// hydra.SearchResult has limited fields — extract resolution/source/codec
-		// from the title using the same parser the ranking engine uses.
-		resolution := detectOne(titleLower, "2160p", "1080p", "720p", "576p", "480p")
-		source := detectOne(titleLower, "bluray", "remux", "web-dl", "webrip", "hdtv", "dvdrip")
-		codec := detectOne(titleLower, "x265", "hevc", "x264", "avc", "av1")
-		audio := ranking.ParseAudioFormat(titleLower)
-		hdr := ranking.ParseHDRFormat(titleLower)
-
-		candidate := ranking.Candidate{
-			Title:      r.Title,
-			SizeBytes:  r.SizeBytes,
-			Resolution: resolution,
-			Source:     source,
-			Codec:      codec,
-			Indexer:    r.Indexer,
-			UploadedAt: r.PublishedAt,
-		}
-		result := ranking.ScoreWithPreferences(candidate, ranking.Requirements{}, ranking.Preferences{
-			RejectCam:     true,
-			CustomFormats: s.loadCustomFormats(ctx),
-			BlockRules:    s.loadBlockRules(ctx),
-		})
-		out = append(out, ManualSearchItem{
-			Title:       r.Title,
-			ExternalURL: r.Link,
-			Indexer:     r.Indexer,
-			SizeBytes:   r.SizeBytes,
-			Score:       result.Score,
-			Resolution:  resolution,
-			Source:      source,
-			Codec:       codec,
-			Audio:       audio,
-			HDR:         hdr,
+		// Same title parser the automatic search uses, so manual scores are
+		// comparable with the scores shown on a library item's releases.
+		candidate := parseCandidate(r, database.CandidateHistory{}, 0, false, nil)
+		result := ranking.ScoreWithPreferences(candidate, ranking.Requirements{}, prefs)
+		res.Items = append(res.Items, ManualSearchItem{
+			Title:        r.Title,
+			ExternalURL:  r.Link,
+			Indexer:      r.Indexer,
+			SizeBytes:    r.SizeBytes,
+			Score:        result.Score,
+			Rejected:     result.Rejected,
+			RejectReason: result.RejectReason,
+			Resolution:   candidate.Resolution,
+			Source:       candidate.Source,
+			Codec:        candidate.Codec,
+			Audio:        ranking.ParseAudioFormat(titleLower),
+			HDR:          ranking.ParseHDRFormat(titleLower),
 		})
 	}
-	return out, nil
+	return res, nil
 }
 
 // ManualImport takes a single free-text search result (from ManualSearch) that

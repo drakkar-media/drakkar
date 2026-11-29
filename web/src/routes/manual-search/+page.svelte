@@ -15,18 +15,20 @@
   import Button from '#lib/components/Button.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
   import * as Table from '#lib/components/ui/table/index.js';
+  import * as Select from '#lib/components/ui/select/index.js';
   import { api } from '#lib/api.js';
+  import { sortManualResults, type ManualSearchItem, type QualityProfile } from '#lib/types.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { bytes } from '#lib/format.js';
 
-  type Item = {
-    title: string; externalUrl: string; indexer: string;
-    sizeBytes: number; score: number; resolution?: string;
-    source?: string; codec?: string; audio?: string; hdr?: string;
-  };
+  const PROFILE_KEY = 'drakkar.manualSearch.profileId';
 
   let query = '';
-  let results: Item[] = [];
+  let results: ManualSearchItem[] = [];
+  let profiles: QualityProfile[] = [];
+  // '' = automatic: the movie/TV default profile, picked from the query.
+  let profileId = '';
+  let scoredWith = '';
   let loading = false;
   let searched = false;
   let queryInput: HTMLInputElement | null = null;
@@ -35,8 +37,9 @@
     if (!query.trim()) return;
     loading = true; searched = false; results = [];
     try {
-      const r = await api.manualSearch(query.trim());
-      results = (r.items ?? []).sort((a, b) => b.score - a.score);
+      const r = await api.manualSearch(query.trim(), { profileId: profileId ? Number(profileId) : null });
+      results = sortManualResults(r.items ?? []);
+      scoredWith = r.profileName ?? '';
       searched = true;
     } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
     finally { loading = false; }
@@ -48,7 +51,23 @@
     return 'warn' as const;
   }
 
+  function profileLabel(id: string) {
+    if (!id) return 'Automatic (default profile)';
+    return profiles.find((p) => String(p.id) === id)?.name ?? 'Automatic (default profile)';
+  }
+
+  function onProfileChange(v: string) {
+    profileId = v;
+    try { localStorage.setItem(PROFILE_KEY, v); } catch { /* storage unavailable */ }
+    if (searched && query.trim()) void doSearch();
+  }
+
   onMount(() => {
+    try { profileId = localStorage.getItem(PROFILE_KEY) ?? ''; } catch { profileId = ''; }
+    api.listProfiles().then((r) => {
+      profiles = r.profiles ?? [];
+      if (profileId && !profiles.some((p) => String(p.id) === profileId)) profileId = '';
+    }).catch(() => { profiles = []; });
     const q = new URLSearchParams(window.location.search).get('q');
     if (q) { query = q; void doSearch(); }
     queryInput?.focus();
@@ -71,6 +90,15 @@
       class="!h-10 pl-9 text-sm"
     />
   </div>
+  <Select.Root type="single" value={profileId} onValueChange={onProfileChange}>
+    <Select.Trigger class="!h-10 w-56" title="Quality profile used to score results">{profileLabel(profileId)}</Select.Trigger>
+    <Select.Content>
+      <Select.Item value="">Automatic (default profile)</Select.Item>
+      {#each profiles as p (p.id)}
+        <Select.Item value={String(p.id)}>{p.name}{p.isDefault ? ' (default)' : ''}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
   <Button kind="primary" type="submit" disabled={loading || !query.trim()}>
     {loading ? 'Searching…' : 'Search Hydra'}
   </Button>
@@ -79,7 +107,7 @@
 {#if searched && results.length === 0}
   <div class="rounded-xl border border-border bg-white/[0.02] p-8 text-center text-sm text-muted-foreground">No results for "{query}".</div>
 {:else if results.length > 0}
-  <Panel title="Candidates" subtitle="Scored against default quality profile. Click NZB to download via NZBHydra.">
+  <Panel title="Candidates" subtitle={`Scored against ${scoredWith ? `profile “${scoredWith}”` : 'built-in defaults (no quality profile found)'}. Click NZB to download via NZBHydra.`}>
     <Table.Root>
       <Table.Header>
         <Table.Row>
@@ -92,9 +120,9 @@
       </Table.Header>
       <Table.Body>
         {#each results as item (item.externalUrl)}
-          <Table.Row>
+          <Table.Row class={item.rejected ? 'opacity-55' : ''}>
             <Table.Cell class="max-w-[380px] whitespace-normal align-top">
-              <div class="mb-1 truncate font-medium">{item.title}</div>
+              <div class="mb-1 truncate font-medium" title={item.title}>{item.title}</div>
               <div class="flex flex-wrap gap-1">
                 {#each [item.resolution, item.source, item.codec].filter(Boolean) as t}
                   <span class="rounded-md bg-white/[0.08] px-1.75 py-0.25 font-mono text-[11px] text-muted-foreground">{t}</span>
@@ -105,7 +133,14 @@
             </Table.Cell>
             <Table.Cell class="font-mono text-xs text-muted-foreground">{item.indexer || '—'}</Table.Cell>
             <Table.Cell class="font-mono text-xs text-muted-foreground">{bytes(item.sizeBytes)}</Table.Cell>
-            <Table.Cell><StatusPill tone={scoreTone(item.score)}>{item.score}</StatusPill></Table.Cell>
+            <Table.Cell>
+              {#if item.rejected}
+                <StatusPill tone="warn">rejected</StatusPill>
+                <div class="mt-1 font-mono text-[11px] text-muted-foreground">{item.rejectReason}</div>
+              {:else}
+                <StatusPill tone={scoreTone(item.score)}>{item.score}</StatusPill>
+              {/if}
+            </Table.Cell>
             <Table.Cell>
               <a href={item.externalUrl} target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-white/[0.05] px-3 py-1.25 text-xs text-foreground transition-colors hover:bg-white/[0.1]">
                 <ExternalLink size={13} /> NZB

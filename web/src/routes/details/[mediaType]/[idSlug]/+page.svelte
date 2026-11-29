@@ -37,6 +37,7 @@
   import { runAction, confirmed } from '#lib/actions.js';
   import { onMount } from 'svelte';
   import type { CurrentFile, DiscoverDetails, LibraryDetail, LibraryItem, ManualSearchItem, QualityProfile, QueueItem, ReleaseItem } from '#lib/types.js';
+  import { sortManualResults } from '#lib/types.js';
 
   let detail: DiscoverDetails | null = null;
   let libraryMatch: LibraryItem | null = null;
@@ -97,6 +98,7 @@
   let manualQuery = '';
   let manualResults: ManualSearchItem[] = [];
   let manualSearching = false;
+  let manualProfileName = '';
   let manualImporting = false;
   let pickerTab: 'search' | 'auto' = 'search';
   let manualFilterText = '';
@@ -450,8 +452,9 @@
     manualSearching = true;
     manualResults = [];
     try {
-      const result = await api.manualSearch(manualQuery.trim());
-      manualResults = (result.items ?? []).sort((a, b) => b.score - a.score);
+      const result = await api.manualSearch(manualQuery.trim(), { libraryItemId: pickerLibraryItemID });
+      manualResults = sortManualResults(result.items ?? []);
+      manualProfileName = result.profileName ?? '';
     } catch (error) {
       toastError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -1038,6 +1041,7 @@
             </label>
 
             {#if manualResults.length > 0}
+              {#if manualProfileName}<p class="m-0 text-[12px] text-muted-foreground">Ranked with this item's quality profile “{manualProfileName}”.</p>{/if}
               <Input type="text" placeholder="Filter results…" bind:value={manualFilterText} class="!h-8 text-[13px]" />
               <div class="flex flex-col gap-2">
                 {#each filteredManualResults as item}
@@ -1045,7 +1049,11 @@
                   <div class="flex flex-col gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 px-4 cursor-pointer transition-colors hover:border-primary/50" on:click={() => importManualResult(item)} role="button" tabindex="0" on:keydown={(e) => e.key === 'Enter' && importManualResult(item)}>
                     <div class="flex items-start justify-between gap-2">
                       <p class="m-0 min-w-0 flex-1 break-all text-[13px] font-semibold leading-[1.4] text-foreground">{item.title}</p>
-                      <span class="shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold leading-none {item.score <= 0 ? 'bg-destructive/15 text-destructive' : 'bg-primary/[0.18] text-primary-foreground'}">Rank: {item.score}</span>
+                      {#if item.rejected}
+                        <span class="shrink-0 whitespace-nowrap rounded-full bg-destructive/15 px-2.5 py-0.5 text-[11px] font-bold leading-none text-destructive" title="Rejected by the quality profile — can still be imported manually">Rejected: {item.rejectReason}</span>
+                      {:else}
+                        <span class="shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold leading-none {item.score <= 0 ? 'bg-destructive/15 text-destructive' : 'bg-primary/[0.18] text-primary-foreground'}">Rank: {item.score}</span>
+                      {/if}
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
                       {#each tags as tag}

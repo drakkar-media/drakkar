@@ -243,8 +243,8 @@ func (w workflowStub) SearchUpgrades(_ context.Context) (workflow.UpgradeSearchR
 func (w workflowStub) ManualImport(_ context.Context, _ int64, _, _, _, _ string, _ int64, _ int) (workflow.ReleaseActionResult, error) {
 	return workflow.ReleaseActionResult{}, nil
 }
-func (w workflowStub) ManualSearch(_ context.Context, _ string) ([]workflow.ManualSearchItem, error) {
-	return nil, nil
+func (w workflowStub) ManualSearch(_ context.Context, _ string, _ workflow.ManualSearchOptions) (workflow.ManualSearchResult, error) {
+	return workflow.ManualSearchResult{}, nil
 }
 func (w workflowStub) ResetLibraryItem(_ context.Context, _ int64) error { return nil }
 func (w workflowStub) DeleteMedia(_ context.Context, _ int64) (workflow.MediaDeletionResult, error) {

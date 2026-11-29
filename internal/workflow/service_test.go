@@ -3,6 +3,7 @@ package workflow
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +25,7 @@ import (
 )
 
 type repoStub struct {
+	profiles                  []database.QualityProfile
 	metaMu                    sync.RWMutex
 	movieMetaReady            chan struct{}
 	episodeMetaReady          chan struct{}
@@ -485,8 +487,21 @@ func (r *repoStub) ListCustomFormats(_ context.Context) ([]database.CustomFormat
 func (r *repoStub) GetLibraryItemQualityProfile(_ context.Context, _ int64) (*database.QualityProfile, error) {
 	return r.itemProfile, nil
 }
-func (r *repoStub) GetQualityProfileByName(_ context.Context, _ string) (database.QualityProfile, error) {
+func (r *repoStub) GetQualityProfileByName(_ context.Context, name string) (database.QualityProfile, error) {
+	for _, p := range r.profiles {
+		if p.Name == name {
+			return p, nil
+		}
+	}
 	return database.QualityProfile{}, nil
+}
+func (r *repoStub) GetQualityProfileByID(_ context.Context, id int64) (database.QualityProfile, error) {
+	for _, p := range r.profiles {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return database.QualityProfile{}, sql.ErrNoRows
 }
 func (r *repoStub) ListQualityDefinitions(_ context.Context) ([]database.QualityDefinition, error) {
 	return nil, nil
@@ -2384,11 +2399,11 @@ func TestManualSearchRetriesTransientHydraFailure(t *testing.T) {
 		queries: &queries,
 	})
 
-	items, err := service.ManualSearch(context.Background(), "dune")
+	items, err := service.ManualSearch(context.Background(), "dune", ManualSearchOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 {
+	if len(items.Items) != 1 {
 		t.Fatalf("expected one result, got %+v", items)
 	}
 	if len(queries) != 2 || queries[0] != "dune" || queries[1] != "dune" {
@@ -2417,11 +2432,11 @@ func TestManualSearchDropsWrongSeasonPack(t *testing.T) {
 		},
 	})
 
-	items, err := service.ManualSearch(context.Background(), "lioness s01e01")
+	items, err := service.ManualSearch(context.Background(), "lioness s01e01", ManualSearchOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].ExternalURL != "http://example/right-season" {
+	if len(items.Items) != 1 || items.Items[0].ExternalURL != "http://example/right-season" {
 		t.Fatalf("expected only the season-1 result to survive, got %+v", items)
 	}
 }

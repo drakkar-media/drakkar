@@ -376,8 +376,15 @@ export const api = {
       body: JSON.stringify({ tmdbId, mediaType, seasons })
     }),
   // Manual search via Hydra
-  manualSearch: (query: string, kind: 'movie' | 'tv' | 'all' = 'all') =>
-    request<{ items: ManualSearchItem[] }>(`/api/search/manual?q=${encodeURIComponent(query)}&kind=${kind}`),
+  manualSearch: (
+    query: string,
+    opts: { kind?: 'movie' | 'tv' | 'all'; profileId?: number | null; libraryItemId?: number | null } = {}
+  ) => {
+    const params = new URLSearchParams({ q: query, kind: opts.kind ?? 'all' });
+    if (opts.profileId) params.set('profileId', String(opts.profileId));
+    if (opts.libraryItemId) params.set('libraryItemId', String(opts.libraryItemId));
+    return request<{ items: ManualSearchItem[]; profileId?: number; profileName?: string }>(`/api/search/manual?${params}`);
+  },
   manualImportRelease: (libraryItemID: number, item: ManualSearchItem) =>
     request<ReleaseActionResult>(`/api/library/${libraryItemID}/manual-import`, {
       method: 'POST',

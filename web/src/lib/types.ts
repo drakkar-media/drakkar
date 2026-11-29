@@ -483,12 +483,19 @@ export type ManualSearchItem = {
   indexer: string;
   sizeBytes: number;
   score: number;
+  rejected?: boolean;
+  rejectReason?: string;
   resolution?: string;
   source?: string;
   codec?: string;
   audio?: string;
   hdr?: string;
 };
+
+/** Accepted results first, then by score, so profile-rejected ones sink. */
+export function sortManualResults(items: ManualSearchItem[]): ManualSearchItem[] {
+  return [...items].sort((a, b) => Number(!!a.rejected) - Number(!!b.rejected) || b.score - a.score);
+}
 
 export type SubtitleLibraryRow = {
   libraryItemId: number;
