@@ -44,6 +44,14 @@ var confirmMissingDelay = 10 * time.Second
 // than running unbounded on context.Background().
 const confirmMissingBudget = 45 * time.Second
 
+// maxPendingConfirmations caps how many confirmMissing goroutines (sleeping
+// or re-checking) may exist at once. Each background 430 used to spawn one
+// unconditionally, so a burst of dead segments (e.g. preflighting a gutted
+// release) created goroutines and re-fetches without bound. A dropped
+// confirmation is harmless: the provisional throttleTTL mark expires and the
+// next 430 for that article tries again.
+const maxPendingConfirmations = 16
+
 // CachedFallbackSource wraps FallbackSource and caches message IDs that
 // recently failed, so repeated fetches for the same dead/throttled article
 // are short-circuited without hitting NNTP every time.
@@ -67,16 +75,21 @@ type CachedFallbackSource struct {
 	// need the actual bytes back, not a Stat-shaped (nil, err) result.
 	statFlight *cache.SingleFlight
 	bodyFlight *cache.SingleFlight
+
+	// confirmPending (guarded by mu) dedups confirmMissing per messageID and,
+	// via its size, enforces maxPendingConfirmations.
+	confirmPending map[string]struct{}
 }
 
 // NewCachedFallbackSource wraps inner with an empty missing-article cache and
 // its own statFlight/bodyFlight SingleFlight pairs.
 func NewCachedFallbackSource(inner *FallbackSource) *CachedFallbackSource {
 	return &CachedFallbackSource{
-		inner:      inner,
-		missing:    make(map[string]time.Time),
-		statFlight: cache.NewSingleFlight(),
-		bodyFlight: cache.NewSingleFlight(),
+		inner:          inner,
+		missing:        make(map[string]time.Time),
+		statFlight:     cache.NewSingleFlight(),
+		bodyFlight:     cache.NewSingleFlight(),
+		confirmPending: make(map[string]struct{}),
 	}
 }
 
@@ -98,7 +111,7 @@ func (s *CachedFallbackSource) BodyPriority(ctx context.Context, messageID strin
 		body, err := s.inner.BodyPriority(ctx, messageID, priority)
 		if err != nil {
 			if ttl, ok := classifyCacheableError(err); ok {
-				s.markAndMaybeConfirm(messageID, priority, true, ttl)
+				s.markAndMaybeConfirm(messageID, priority, ttl)
 			}
 		}
 		return body, err
@@ -121,7 +134,7 @@ func (s *CachedFallbackSource) StatPriority(ctx context.Context, messageID strin
 		err := s.inner.StatPriority(ctx, messageID, priority)
 		if err != nil {
 			if ttl, ok := classifyCacheableError(err); ok {
-				s.markAndMaybeConfirm(messageID, priority, false, ttl)
+				s.markAndMaybeConfirm(messageID, priority, ttl)
 			}
 		}
 		return nil, err
@@ -161,13 +174,46 @@ func (s *CachedFallbackSource) StatPriority(ctx context.Context, messageID strin
 // this function is even called. Moving it out of the critical section
 // therefore changes nothing about the eventual cached outcome, only
 // removes the blocking.
-func (s *CachedFallbackSource) markAndMaybeConfirm(messageID string, priority stream.FetchPriority, isBody bool, ttl time.Duration) {
+func (s *CachedFallbackSource) markAndMaybeConfirm(messageID string, priority stream.FetchPriority, ttl time.Duration) {
 	if ttl != missingArticleTTL || priority >= stream.PriorityInteractive {
 		s.markMissing(messageID, ttl)
 		return
 	}
 	s.markMissing(messageID, throttleTTL) // provisional, until confirmed
-	go s.confirmMissing(messageID, priority, isBody)
+	if !s.reserveConfirm(messageID) {
+		return
+	}
+	go s.runConfirm(messageID, priority)
+}
+
+// reserveConfirm claims a confirmation slot for messageID, refusing if one
+// is already pending for it or maxPendingConfirmations is reached.
+func (s *CachedFallbackSource) reserveConfirm(messageID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.confirmPending[messageID]; ok {
+		return false
+	}
+	if len(s.confirmPending) >= maxPendingConfirmations {
+		slog.Debug("article cache: confirmation capacity reached, keeping provisional mark", "messageID", messageID)
+		return false
+	}
+	s.confirmPending[messageID] = struct{}{}
+	return true
+}
+
+// runConfirm runs confirmMissing in a slot claimed by reserveConfirm and
+// releases it afterwards.
+func (s *CachedFallbackSource) runConfirm(messageID string, priority stream.FetchPriority) {
+	defer func() {
+		s.mu.Lock()
+		delete(s.confirmPending, messageID)
+		s.mu.Unlock()
+		if confirmMissingDone != nil {
+			confirmMissingDone()
+		}
+	}()
+	s.confirmMissing(messageID, priority)
 }
 
 // confirmMissing waits confirmMissingDelay, then independently re-checks
@@ -178,28 +224,25 @@ func (s *CachedFallbackSource) markAndMaybeConfirm(messageID string, priority st
 // that triggered this has already returned by the time this executes) with
 // its own bounded budget, matching the pattern every other fire-and-forget
 // goroutine in this codebase uses.
-func (s *CachedFallbackSource) confirmMissing(messageID string, priority stream.FetchPriority, isBody bool) {
-	if confirmMissingDone != nil {
-		defer confirmMissingDone()
-	}
+//
+// The re-check is a STAT even for a BODY miss: a 430 on STAT implies the body
+// is gone too, and it avoids re-downloading ~768KB just to confirm. If a
+// provider answers STAT but not BODY, the confirmation disagrees and the
+// entry simply stays at the conservative provisional TTL.
+func (s *CachedFallbackSource) confirmMissing(messageID string, priority stream.FetchPriority) {
 	timer := time.NewTimer(confirmMissingDelay)
 	defer timer.Stop()
 	<-timer.C
 	ctx, cancel := context.WithTimeout(context.Background(), confirmMissingBudget)
 	defer cancel()
-	var confirmErr error
-	if isBody {
-		_, confirmErr = s.inner.BodyPriority(ctx, messageID, priority)
-	} else {
-		confirmErr = s.inner.StatPriority(ctx, messageID, priority)
-	}
+	confirmErr := s.inner.StatPriority(ctx, messageID, priority)
 	if confirmTTL, ok := classifyCacheableError(confirmErr); ok && confirmTTL == missingArticleTTL {
 		s.markMissing(messageID, missingArticleTTL) // Independently confirmed -- trust it for the full day.
 	}
 }
 
 // confirmMissingDone, when non-nil, is called synchronously at the very end
-// of every confirmMissing invocation. Test-only hook: since confirmMissing
+// of every detached confirmation (runConfirm), after its slot is released. Test-only hook: since confirmMissing
 // runs detached in its own goroutine by design (see markAndMaybeConfirm),
 // tests need a deterministic way to wait for it to fully finish before
 // asserting on its effects or restoring shared package state like

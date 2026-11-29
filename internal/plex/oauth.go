@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/observability"
 	"io"
 	"net/http"
 	"net/url"
@@ -52,6 +53,7 @@ func StartOAuth(ctx context.Context) (OAuthPin, error) {
 	req.Header.Set("X-Plex-Product", plexProduct)
 
 	resp, err := oauthHTTPClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return OAuthPin{}, fmt.Errorf("plex PIN request: %w", err)
 	}
@@ -102,6 +104,7 @@ func PollOAuth(ctx context.Context, pinID int64) (OAuthPoll, error) {
 	req.Header.Set("X-Plex-Product", plexProduct)
 
 	resp, err := oauthHTTPClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return OAuthPoll{}, fmt.Errorf("plex poll request: %w", err)
 	}

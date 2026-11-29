@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"sync/atomic"
 	"time"
 )
@@ -198,13 +200,28 @@ func (n *Notifier) post(ctx context.Context, url string, payload any) error {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return err
+		// Webhook URLs (e.g. Discord) carry their secret token in the path,
+		// so never let the URL reach an error message or log line.
+		var uerr *neturl.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return fmt.Errorf("webhook POST to %s: %w", webhookTarget(url), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, url)
+		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, webhookTarget(url))
 	}
 	return nil
+}
+
+// webhookTarget reduces a webhook URL to scheme://host for messages.
+func webhookTarget(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "webhook"
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func eventMeta(t EventType) (color int, label string) {

@@ -21,6 +21,7 @@ import (
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/httperr"
 	"github.com/drakkar-media/drakkar/internal/mediadate"
+	"github.com/drakkar-media/drakkar/internal/observability"
 )
 
 type clientConfig struct {
@@ -103,6 +104,7 @@ func (c *Client) Probe(ctx context.Context) error {
 		req.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}
@@ -288,6 +290,7 @@ func (c *Client) deletePath(ctx context.Context, requestPath, operation string) 
 	}
 	req.Header.Set("X-Api-Key", cfg.apiKey)
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return false, err
 	}
@@ -323,6 +326,7 @@ func (c *Client) fetchRequestPage(ctx context.Context, skip, take int) (requestL
 		req.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return requestListPayload{}, err
 	}
@@ -491,6 +495,7 @@ func (c *Client) fetchPartialMediaPage(ctx context.Context, skip, pageSize int) 
 		req.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return partialMediaPayload{}, err
 	}
@@ -563,6 +568,7 @@ func (c *Client) postCreateRequest(ctx context.Context, data []byte) error {
 		req.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}
@@ -633,6 +639,7 @@ func (c *Client) NotifyAvailable(ctx context.Context, tmdbID int64, mediaType st
 	}
 	req.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}
@@ -663,6 +670,7 @@ func (c *Client) NotifyAvailable(ctx context.Context, tmdbID int64, mediaType st
 	postReq.Header.Set("Content-Type", "application/json")
 	postReq.Header.Set("X-Api-Key", c.cfg.Load().apiKey)
 	postResp, err := c.httpClient.Do(postReq)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}

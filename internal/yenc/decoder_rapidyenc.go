@@ -5,6 +5,7 @@ package yenc
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 
 	rapidyenc "github.com/mnightingale/rapidyenc"
@@ -36,16 +37,14 @@ func DecoderInfo() string {
 //   - ErrMissingEnd: no "=yend " footer line found after the header.
 //   - ErrCRCMismatch: decoded payload fails CRC verification.
 func DecodeArticle(body []byte) ([]byte, error) {
-	return decodeArticleRapid(body, splitLines(body))
+	return decodeArticleRapid(body)
 }
 
 // DecodeArticleWithInfo decodes body and parses its yEnc header info from a
-// single line-split pass, matching the purego build's function of the same
-// name — see decoder_purego.go for why this avoids redundant re-splitting.
+// matching the purego build's function of the same name.
 func DecodeArticleWithInfo(body []byte) ([]byte, PartInfo, error) {
-	lines := splitLines(body)
-	info, _ := parsePartInfoLines(lines)
-	decoded, err := decodeArticleRapid(body, lines)
+	info, _ := ParsePartInfo(body)
+	decoded, err := decodeArticleRapid(body)
 	if err != nil {
 		return nil, PartInfo{}, err
 	}
@@ -53,20 +52,22 @@ func DecodeArticleWithInfo(body []byte) ([]byte, PartInfo, error) {
 }
 
 // decodeArticleRapid decodes body via the rapidyenc C library and verifies
-// its CRC32 against the footer found in lines.
+// its CRC32 against the last "=yend " footer in body.
 //
 // rapidyenc.Decoder expects an NNTP multiline-body stream terminated by the
 // standard ".\r\n" end marker, which has already been stripped by the
 // transport layer by the time body reaches this package — the terminator is
 // re-appended here purely to satisfy the decoder's framing, not to signal
-// real dot-stuffed content.
-func decodeArticleRapid(body []byte, lines [][]byte) ([]byte, error) {
-	stream := make([]byte, 0, len(body)+3)
-	stream = append(stream, body...)
-	stream = append(stream, '.', '\r', '\n')
-
+// real dot-stuffed content. A MultiReader supplies it without copying body.
+func decodeArticleRapid(body []byte) ([]byte, error) {
+	// rapidyenc also reverses NNTP dot-stuffing, but body arrives already
+	// unstuffed by the transport (readMultilineBody), so a data line that
+	// genuinely starts with "." would lose that byte (CRC mismatch). Re-stuff
+	// those lines first; most encoders escape a leading dot, so this is
+	// normally a no-copy pass.
+	body = restuffLeadingDots(body)
 	decoder := rapidyenc.NewDecoder(
-		bytes.NewReader(stream),
+		io.MultiReader(bytes.NewReader(body), strings.NewReader(".\r\n")),
 		rapidyenc.WithStatusLineAlreadyRead(),
 	)
 	response, err := decoder.Next()
@@ -76,10 +77,34 @@ func decodeArticleRapid(body []byte, lines [][]byte) ([]byte, error) {
 	if response == nil {
 		return nil, ErrMissingBegin
 	}
-	if err := verifyExpectedCRCLines(lines, response.Data); err != nil {
+	if err := verifyExpectedCRC(body, response.Data); err != nil {
 		return nil, err
 	}
 	return response.Data, nil
+}
+
+// restuffLeadingDots returns body with every line that starts with "."
+// prefixed by an extra "." (RFC 3977 dot-stuffing). It returns body itself,
+// uncopied, when no line starts with ".".
+func restuffLeadingDots(body []byte) []byte {
+	count := 0
+	if len(body) > 0 && body[0] == '.' {
+		count++
+	}
+	count += bytes.Count(body, []byte("\n."))
+	if count == 0 {
+		return body
+	}
+	out := make([]byte, 0, len(body)+count)
+	lineStart := true
+	for _, c := range body {
+		if lineStart && c == '.' {
+			out = append(out, '.')
+		}
+		out = append(out, c)
+		lineStart = c == '\n'
+	}
+	return out
 }
 
 // mapRapidYencError translates rapidyenc's own error types (and, as a

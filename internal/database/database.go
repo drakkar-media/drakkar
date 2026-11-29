@@ -15,9 +15,9 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/stream"
-	pgx "github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"golang.org/x/sync/singleflight"
 )
 
 // cachedVF holds the immutable data for a virtual file so that repeated
@@ -35,6 +35,12 @@ type cachedVF struct {
 	// ImportedArchiveEntry.EncryptionVerified. OpenVirtualMediaFile wraps
 	// the reader with stream.NewEncryptedRarReader when this is set.
 	rarEncryption *rarFileEncryption
+	// rarKey is the AES key derived from rarEncryption at cache-fill time
+	// (valid only when rarEncryption != nil). The derivation is a deliberate
+	// PBKDF2-style slow KDF, so running it once per cached entry instead of
+	// on every OpenVirtualMediaFile (every rclone range request) saves real
+	// CPU; it is dropped together with the entry on eviction/invalidation.
+	rarKey [32]byte
 }
 
 // rarFileEncryption is everything OpenVirtualMediaFile needs to construct a
@@ -57,8 +63,13 @@ type DB struct {
 	SegmentFetcher stream.SegmentFetcher
 	ReadAhead      *stream.ReadAheadManager
 
-	vfCacheMu sync.RWMutex
-	vfCache   map[int64]*cachedVF
+	// vfCache is a byte-bounded LRU of cachedVF entries (see vfLRU);
+	// vfCacheOnce lazily creates it so a *DB built as &DB{SQL: ...} (as
+	// several tests do) works without going through Open. vfLoads collapses
+	// concurrent cache misses for the same virtual file into one DB load.
+	vfCacheOnce sync.Once
+	vfCache     *vfLRU
+	vfLoads     singleflight.Group
 
 	// catalogAmbiguity is an immutable first-word index used by release
 	// searches. Reads are lock-free after the first build; catalogAmbiguityMu
@@ -143,15 +154,24 @@ func Open(cfg config.DatabaseConfig) (*DB, error) {
 	// pgxpool health-checks each connection before returning it to callers,
 	// avoiding "driver: bad connection" errors from silently dropped idle conns.
 	// 25 max gives headroom for 12 BullMQ workers + download/monitor/HTTP load.
-	// Ping before returning any idle connection from the pool. pgxpool's
-	// background health check only runs every HealthCheckPeriod (default 1min),
-	// so a silently-dropped TCP connection can slip through and cause
-	// "driver: bad connection" on the first I/O. PrepareConn forces a
-	// round-trip on every acquire — sub-millisecond on a local Docker network
-	// but guarantees the connection is alive before the caller sees it.
-	poolCfg.PrepareConn = func(ctx context.Context, c *pgx.Conn) (bool, error) {
-		return c.Ping(ctx) == nil, nil
+	//
+	// Liveness check on acquire: ping any connection that sat idle in the
+	// pool for more than 1s before handing it out (pgxpool's own ShouldPing
+	// hook, stated explicitly here). This replaces an earlier PrepareConn hook
+	// that pinged on *every* acquire: combined with SetMaxIdleConns(0) below
+	// (every query is its own acquire) that cost an extra round trip per
+	// query, and for idle connections it was a second ping on top of
+	// pgxpool's built-in idle>1s one. A connection released <1s ago just
+	// completed a successful round trip, so the stale-TCP case the ping
+	// guards against (a peer silently dropped while the conn sat idle) is
+	// still covered; a drop inside that window is no different from a drop
+	// mid-query, which the keepalive dialer below bounds. PingTimeout keeps
+	// a ping on a wedged socket from blocking an acquire indefinitely when
+	// the caller's ctx has no deadline (the old hook had no bound at all).
+	poolCfg.ShouldPing = func(_ context.Context, p pgxpool.ShouldPingParams) bool {
+		return p.IdleDuration > time.Second
 	}
+	poolCfg.PingTimeout = 5 * time.Second
 	poolCfg.MaxConns = 25
 	poolCfg.MinConns = 2
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
@@ -190,7 +210,7 @@ func Open(cfg config.DatabaseConfig) (*DB, error) {
 	sqlDB.SetMaxIdleConns(0)
 	sqlDB.SetConnMaxLifetime(0)
 	sqlDB.SetConnMaxIdleTime(0)
-	return &DB{SQL: sqlDB, vfCache: make(map[int64]*cachedVF)}, nil
+	return &DB{SQL: sqlDB}, nil
 }
 
 // Ping verifies that the underlying connection pool can reach the database,
@@ -250,6 +270,16 @@ func (db *DB) ApplyMigrations(ctx context.Context, dir string) error {
 		tx, err := db.SQL.BeginTx(ctx, nil)
 		if err != nil {
 			return err
+		}
+		// Exempt migrations from the pool-wide statement_timeout/lock_timeout
+		// (60s/20s, see Open): a data migration or index build on a large
+		// table can legitimately run longer, and the advisory lock below may
+		// wait behind another instance applying a long migration. SET LOCAL
+		// scopes this to this transaction only, so the pooled connection
+		// reverts to the normal ceilings once it commits or rolls back.
+		if _, err := tx.ExecContext(ctx, `set local statement_timeout = '30min'; set local lock_timeout = '10min'`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("set migration timeouts: %w", err)
 		}
 		// Acquire a session-level advisory lock inside the transaction so that
 		// only one concurrent Drakkar instance applies any given migration. The

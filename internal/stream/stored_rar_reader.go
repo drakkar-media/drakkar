@@ -345,7 +345,44 @@ func (r *StoredRarReader) StartSession(sessionID string) {
 		return
 	}
 	state := r.state.Load()
-	r.manager.Register(sessionID, state.spans, fetcher)
+	r.manager.Register(sessionID, state.spans, storedRarReadAheadFetcher{inner: fetcher})
+}
+
+// storedRarReadAheadFetcher translates the VF-space SegmentRanges that
+// ReadAheadManager's resolveRange produces into the per-volume decoded space
+// the NNTP fetcher validates against yEnc begin= offsets -- the same mapping
+// ReadAt applies. stored_rar span Start/End are cumulative across every RAR
+// volume while DecodedStart is relative to that volume's own nzb_file, so
+// passing resolveRange's output through untranslated made every read-ahead
+// fetch past the first volume look off by a whole number of volumes: the
+// fetcher's sanity check discarded the article, evicted it from cache, and
+// the window was rescheduled, re-downloading the same articles in a loop.
+type storedRarReadAheadFetcher struct {
+	inner PrioritySegmentFetcher
+}
+
+// translateStoredRarReadAheadRange maps a resolveRange result (RangeStart/End
+// and SegmentStart/End in VF space, SegmentStart == span.Start) to decoded
+// space using the span's DecodedStart and SegmentByteStart.
+func translateStoredRarReadAheadRange(seg SegmentRange) SegmentRange {
+	offsetInSpan := seg.RangeStart - seg.SegmentStart
+	length := seg.RangeEnd - seg.RangeStart
+	spanLen := seg.SegmentEnd - seg.SegmentStart
+	base := seg.DecodedStart + seg.SegmentByteStart
+	out := seg
+	out.RangeStart = base + offsetInSpan
+	out.RangeEnd = base + offsetInSpan + length
+	out.SegmentStart = seg.DecodedStart
+	out.SegmentEnd = base + spanLen
+	return out
+}
+
+func (f storedRarReadAheadFetcher) FetchRange(ctx context.Context, segment SegmentRange) ([]byte, error) {
+	return f.inner.FetchRange(ctx, translateStoredRarReadAheadRange(segment))
+}
+
+func (f storedRarReadAheadFetcher) FetchRangePriority(ctx context.Context, segment SegmentRange, priority FetchPriority) ([]byte, error) {
+	return f.inner.FetchRangePriority(ctx, translateStoredRarReadAheadRange(segment), priority)
 }
 
 // NotifyRead reports the current read position for sessionID to the

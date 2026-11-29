@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/cache"
@@ -72,10 +74,17 @@ type DiskCachedDecodedSource struct {
 // NewDiskCachedDecodedSource creates a DiskCachedDecodedSource backed by a
 // disk cache rooted at root and bounded at maxBytes. The decode semaphore is
 // sized to runtime.NumCPU regardless of maxBytes or fetch concurrency.
+//
+// If a FileCache was registered for root via ShareFileCache, that shared
+// instance is used instead of a fresh one (maxBytes is then ignored).
 func NewDiskCachedDecodedSource(source ArticleSource, root string, maxBytes int64) *DiskCachedDecodedSource {
+	fileCache := sharedFileCacheFor(root)
+	if fileCache == nil {
+		fileCache = cache.NewFileCache(root, maxBytes)
+	}
 	return &DiskCachedDecodedSource{
 		source:                 source,
-		cache:                  cache.NewFileCache(root, maxBytes),
+		cache:                  fileCache,
 		singleflight:           cache.NewSingleFlight(),
 		partInfo:               cache.NewByteLRU(infoCacheMaxBytes),
 		decodeSem:              make(chan struct{}, runtime.NumCPU()),
@@ -269,4 +278,25 @@ func (s *DiskCachedDecodedSource) Stat(ctx context.Context, messageID string) er
 	}
 	_, _, err := s.DecodedBodyInfoPriority(ctx, messageID, stream.PriorityBackground)
 	return err
+}
+
+// sharedFileCaches maps a cleaned cache root directory to the one FileCache
+// the app uses for it (see ShareFileCache).
+var sharedFileCaches sync.Map
+
+// ShareFileCache registers fileCache as the instance every subsequent
+// NewDiskCachedDecodedSource over root uses. The app creates one FileCache
+// per block-cache directory and shares it between the fetch pipeline (which
+// is rebuilt on every Usenet settings change), the cache stats/prune service
+// and the metrics collector; separate instances over the same directory would
+// each keep their own in-memory index, so stats/prune would see stale data.
+func ShareFileCache(root string, fileCache *cache.FileCache) {
+	sharedFileCaches.Store(filepath.Clean(root), fileCache)
+}
+
+func sharedFileCacheFor(root string) *cache.FileCache {
+	if v, ok := sharedFileCaches.Load(filepath.Clean(root)); ok {
+		return v.(*cache.FileCache)
+	}
+	return nil
 }

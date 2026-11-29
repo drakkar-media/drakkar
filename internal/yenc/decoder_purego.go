@@ -37,27 +37,24 @@ func DecoderInfo() string {
 //   - ErrMissingEnd: no "=yend " footer line found after the header.
 //   - ErrCRCMismatch: decoded payload fails CRC verification.
 func DecodeArticle(body []byte) ([]byte, error) {
-	return decodeArticleLines(splitLines(body))
+	return decodeArticle(body)
 }
 
-// DecodeArticleWithInfo decodes body and parses its yEnc header info from a
-// single line-split pass. Callers that need both (e.g. the segment cache,
-// which always wants the decoded bytes and the header info together)
-// previously called DecodeArticle and ParsePartInfo separately, each
-// re-splitting the same ~700KB article body from scratch — decodeArticleLines
-// also used to re-split it a third time internally via verifyExpectedCRC.
+// DecodeArticleWithInfo decodes body and parses its yEnc header info.
+// Callers that need both (e.g. the segment cache) use this instead of
+// DecodeArticle plus ParsePartInfo.
 func DecodeArticleWithInfo(body []byte) ([]byte, PartInfo, error) {
-	lines := splitLines(body)
-	info, _ := parsePartInfoLines(lines)
-	decoded, err := decodeArticleLines(lines)
+	info, _ := ParsePartInfo(body)
+	decoded, err := decodeArticle(body)
 	if err != nil {
 		return nil, PartInfo{}, err
 	}
 	return decoded, info, nil
 }
 
-// decodeArticleLines decodes the yEnc data section found within an
-// already-line-split article body.
+// decodeArticle decodes the yEnc data section of body, walking lines as
+// zero-copy subslices (see nextLine). Data runs from the line after the
+// LAST "=ybegin " seen before the first "=yend " line, up to that "=yend ".
 //
 // Decoding walks each byte with the yEnc escape rule (a literal '=' escapes
 // the following byte, which is then unmasked by an extra -64 before the
@@ -65,38 +62,35 @@ func DecodeArticleWithInfo(body []byte) ([]byte, PartInfo, error) {
 // that happens to start with ".." — is never reinterpreted as an NNTP
 // dot-stuffing artifact; that unstuffing already happened at the transport
 // layer before this function runs.
-func decodeArticleLines(lines [][]byte) ([]byte, error) {
-	start := -1
-	end := -1
-	for i, line := range lines {
+func decodeArticle(body []byte) ([]byte, error) {
+	var out []byte
+	started := false
+	ended := false
+	for pos := 0; pos <= len(body); {
+		var line []byte
+		line, pos = nextLine(body, pos)
 		if bytes.HasPrefix(line, []byte("=ybegin ")) {
-			start = i + 1
+			// A later =ybegin restarts the data section.
+			if out == nil {
+				out = make([]byte, 0, len(body)) // decoded is never larger than encoded
+			}
+			out = out[:0]
+			started = true
 			continue
 		}
 		if bytes.HasPrefix(line, []byte("=yend ")) {
-			end = i
+			ended = true
 			break
 		}
-	}
-	if start == -1 {
-		return nil, ErrMissingBegin
-	}
-	if end == -1 || end < start {
-		return nil, ErrMissingEnd
-	}
-
-	var out []byte
-	for _, rawLine := range lines[start:end] {
 		// Skip yEnc control lines that may appear in the data section
 		// (=ypart is placed immediately after =ybegin in multipart articles).
-		if bytes.HasPrefix(rawLine, []byte("=y")) {
+		if !started || bytes.HasPrefix(line, []byte("=y")) {
 			continue
 		}
 		// NNTP dot-stuffing is already reversed at the wire level in
 		// nntp.readMultilineBody before this function ever sees the body —
 		// unstuffing again here would incorrectly strip a legitimate leading
 		// byte from any decoded data line that happens to start with "..".
-		line := rawLine
 		for i := 0; i < len(line); i++ {
 			b := line[i]
 			if b == '=' {
@@ -109,7 +103,13 @@ func decodeArticleLines(lines [][]byte) ([]byte, error) {
 			out = append(out, b-42)
 		}
 	}
-	if err := verifyExpectedCRCLines(lines, out); err != nil {
+	if !started {
+		return nil, ErrMissingBegin
+	}
+	if !ended {
+		return nil, ErrMissingEnd
+	}
+	if err := verifyExpectedCRC(body, out); err != nil {
 		return nil, err
 	}
 	return out, nil

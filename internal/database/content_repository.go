@@ -1,6 +1,7 @@
 package database
 
 import (
+	"container/list"
 	"context"
 	"database/sql"
 	"errors"
@@ -8,8 +9,11 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/drakkar-media/drakkar/internal/rarcrypto"
 	"github.com/drakkar-media/drakkar/internal/stream"
@@ -419,8 +423,8 @@ func (db *DB) ListContentMountEntries(ctx context.Context) ([]ContentMountEntry,
 // by reader_kind (inline, direct_nzb, or stored_rar) to the matching
 // stream.VirtualMediaFile implementation. Metadata and segment spans come
 // from the in-memory VF cache (see loadVFCache) rather than a fresh query per
-// call; each open receives its own copy of the cached spans so a reader's
-// mid-read span adjustments never mutate the shared cache entry.
+// call. The cached span slice is shared and must never be mutated: readers
+// that adjust spans mid-read get their own copy (see below).
 func (db *DB) OpenVirtualMediaFile(ctx context.Context, virtualFileID int64) (stream.VirtualMediaFile, error) {
 	entry, err := db.loadVFCache(ctx, virtualFileID)
 	if err != nil {
@@ -433,33 +437,26 @@ func (db *DB) OpenVirtualMediaFile(ctx context.Context, virtualFileID int64) (st
 	switch entry.readerKind {
 	case "inline":
 		return stream.NewByteVirtualFile(entry.name, entry.inlineData), nil
-	case "direct_nzb", "stored_rar":
-		// Each reader gets its own copy of the spans so realignSpans adjustments
-		// don't corrupt the cached canonical slice.
+	case "stored_rar":
+		// NewStoredRarReader copies spans itself and realignSpan is
+		// copy-on-write over that private copy, so the cached slice can be
+		// passed directly -- no second full-slice copy per open.
+		rarReader := stream.NewStoredRarReader(entry.name, entry.size, entry.spans, fetcher, db.ReadAhead)
+		if entry.rarEncryption == nil {
+			return rarReader, nil
+		}
+		// Password-protected release: the AES key was derived from the
+		// release's own stored password (never persisted as a raw key) when
+		// this entry was loaded -- loadVFCache refuses to cache an entry
+		// whose key derivation failed, so a failure there (e.g. the
+		// password was edited since import) still fails loudly rather than
+		// silently serving ciphertext as if it were a normal read.
+		return stream.NewEncryptedRarReader(rarReader, entry.rarKey, entry.rarEncryption.iv), nil
+	case "direct_nzb":
+		// DirectNzbReader.realignSpans mutates its spans slice in place, so
+		// it must get its own copy or it would corrupt the shared cache entry.
 		spans := make([]stream.SegmentSpan, len(entry.spans))
 		copy(spans, entry.spans)
-		if entry.readerKind == "stored_rar" {
-			rarReader := stream.NewStoredRarReader(entry.name, entry.size, spans, fetcher, db.ReadAhead)
-			if entry.rarEncryption == nil {
-				return rarReader, nil
-			}
-			// Password-protected release: re-derive the AES key from the
-			// release's own stored password (never persisted as a raw key)
-			// -- inspectRAR5 already verified at import time that this
-			// exact password correctly derives this exact file's key, so
-			// this should always succeed; a failure here means something
-			// changed since import (e.g. the password was edited), and
-			// must fail loudly rather than silently serve ciphertext as if
-			// it were a normal, unencrypted read.
-			key, keyErr := rarcrypto.DeriveKey(entry.rarEncryption.password, rarcrypto.EncryptionParams{
-				Lg2Count: entry.rarEncryption.lg2Count,
-				Salt:     entry.rarEncryption.salt,
-			})
-			if keyErr != nil {
-				return nil, fmt.Errorf("encrypted RAR virtual file %d: %w", virtualFileID, keyErr)
-			}
-			return stream.NewEncryptedRarReader(rarReader, key, entry.rarEncryption.iv), nil
-		}
 		return stream.NewDirectNzbReader(entry.name, entry.size, spans, fetcher, db.ReadAhead), nil
 	default:
 		return nil, errors.New("virtual media reader not implemented: " + entry.readerKind)
@@ -678,18 +675,180 @@ func (db *DB) GetEmbeddedSubtitleLanguagesForLibraryItem(ctx context.Context, li
 	return languages, nil
 }
 
+// vfCacheMaxBytes bounds the approximate memory held by db.vfCache. An
+// entry's cost is dominated by its span table (one SegmentSpan plus a
+// message-id string per NZB segment), which for a large remux can run to
+// tens of thousands of spans (~10MB), while an inline/small entry costs a
+// few hundred bytes -- so a byte budget, not an entry count, is what
+// actually bounds memory. 256MB comfortably holds every file a household's
+// concurrent players (and a library scan's probes) touch at once.
+// A var so tests can shrink it.
+var vfCacheMaxBytes int64 = 256 << 20
+
+// vfLoadTimeout bounds a shared (singleflighted) cache-fill load, which runs
+// detached from any single caller's cancellation so one impatient caller
+// can't fail every other caller waiting on the same load.
+var vfLoadTimeout = 60 * time.Second
+
+// loadVFEntry is the uncached loader behind loadVFCache; a var so tests can
+// count/slow loads without a database.
+var loadVFEntry = (*DB).queryVFEntry
+
+// vfLRU is a byte-bounded LRU cache of cachedVF entries. gen is bumped by
+// purge so a load that started before an invalidation can never re-insert
+// the stale entry it read after the invalidation cleared the cache.
+type vfLRU struct {
+	mu       sync.Mutex
+	maxBytes int64
+	bytes    int64
+	gen      uint64
+	ll       *list.List // front = most recently used; values are *vfLRUItem
+	items    map[int64]*list.Element
+}
+
+type vfLRUItem struct {
+	id    int64
+	entry *cachedVF
+	cost  int64
+}
+
+func newVFLRU(maxBytes int64) *vfLRU {
+	return &vfLRU{maxBytes: maxBytes, ll: list.New(), items: make(map[int64]*list.Element)}
+}
+
+// cachedVFCost approximates an entry's retained heap size.
+func cachedVFCost(e *cachedVF) int64 {
+	const spanSize = int64(unsafe.Sizeof(stream.SegmentSpan{}))
+	cost := int64(256) + int64(len(e.name)) + int64(len(e.inlineData)) + int64(cap(e.spans))*spanSize
+	for i := range e.spans {
+		cost += int64(len(e.spans[i].MessageID))
+	}
+	if e.rarEncryption != nil {
+		cost += int64(len(e.rarEncryption.password)) + 64
+	}
+	return cost
+}
+
+func (c *vfLRU) get(id int64) (*cachedVF, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[id]
+	if !ok {
+		return nil, false
+	}
+	c.ll.MoveToFront(el)
+	return el.Value.(*vfLRUItem).entry, true
+}
+
+func (c *vfLRU) generation() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gen
+}
+
+// add inserts entry if no purge happened since gen was read. An entry larger
+// than the whole budget is not cached at all (it is still returned to the
+// caller) rather than flushing everything else.
+func (c *vfLRU) add(id int64, entry *cachedVF, gen uint64) {
+	cost := cachedVFCost(entry)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gen || cost > c.maxBytes {
+		return
+	}
+	if el, ok := c.items[id]; ok {
+		item := el.Value.(*vfLRUItem)
+		c.bytes += cost - item.cost
+		item.entry, item.cost = entry, cost
+		c.ll.MoveToFront(el)
+	} else {
+		c.items[id] = c.ll.PushFront(&vfLRUItem{id: id, entry: entry, cost: cost})
+		c.bytes += cost
+	}
+	for c.bytes > c.maxBytes {
+		back := c.ll.Back()
+		if back == nil {
+			break
+		}
+		item := back.Value.(*vfLRUItem)
+		c.ll.Remove(back)
+		delete(c.items, item.id)
+		c.bytes -= item.cost
+	}
+}
+
+// purge drops every entry and invalidates in-flight loads (see gen).
+func (c *vfLRU) purge() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	c.ll.Init()
+	c.items = make(map[int64]*list.Element)
+	c.bytes = 0
+}
+
+func (c *vfLRU) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.items)
+}
+
+// vfLRUCache returns db.vfCache, creating it on first use -- lazily rather
+// than requiring every construction path to remember to do it: confirmed
+// live (CI, 2026-08-10), a *DB built directly as &DB{SQL: sqlDB} (bypassing
+// Open, as several tests do) otherwise panicked on the first cache fill.
+func (db *DB) vfLRUCache() *vfLRU {
+	db.vfCacheOnce.Do(func() { db.vfCache = newVFLRU(vfCacheMaxBytes) })
+	return db.vfCache
+}
+
 // loadVFCache returns the cached virtual-file metadata, querying the DB on
-// the first call for each virtualFileID and serving from memory thereafter.
-// Spans are recomputed from inline nzb_files data, so calibration must call
-// InvalidateVFCacheForNZBFile to flush stale entries after updating sizes.
+// the first call for each virtualFileID and serving from memory thereafter
+// (until LRU eviction or invalidation). Concurrent misses for the same file
+// share one load via db.vfLoads. Spans are recomputed from inline nzb_files
+// data, so calibration must call InvalidateVFCacheForNZBFile to flush stale
+// entries after updating sizes.
 func (db *DB) loadVFCache(ctx context.Context, virtualFileID int64) (*cachedVF, error) {
-	db.vfCacheMu.RLock()
-	if entry, ok := db.vfCache[virtualFileID]; ok {
-		db.vfCacheMu.RUnlock()
+	cache := db.vfLRUCache()
+	if entry, ok := cache.get(virtualFileID); ok {
 		return entry, nil
 	}
-	db.vfCacheMu.RUnlock()
+	gen := cache.generation()
+	// gen is part of the key so a caller arriving after an invalidation
+	// never joins (and receives the result of) a pre-invalidation load.
+	key := strconv.FormatInt(virtualFileID, 10) + "@" + strconv.FormatUint(gen, 10)
+	ch := db.vfLoads.DoChan(key, func() (result any, err error) {
+		// DoChan re-panics in a fresh goroutine (unrecoverable); turn a
+		// panic into an error so it surfaces like any other open failure.
+		defer func() {
+			if r := recover(); r != nil {
+				result, err = nil, fmt.Errorf("load virtual file %d: panic: %v", virtualFileID, r)
+			}
+		}()
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vfLoadTimeout)
+		defer cancel()
+		entry, loadErr := loadVFEntry(db, loadCtx, virtualFileID)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		cache.add(virtualFileID, entry, gen)
+		return entry, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*cachedVF), nil
+	}
+}
 
+// queryVFEntry loads one virtual file's metadata and spans from the DB
+// (uncached). For an encrypted stored_rar file it also derives the AES key,
+// failing the load if derivation fails so a bad entry is never cached.
+func (db *DB) queryVFEntry(ctx context.Context, virtualFileID int64) (*cachedVF, error) {
 	var entry cachedVF
 	var nzbFileID sql.NullInt64
 	var segByteOffset, decodedSegSize, lastDecSize int64
@@ -751,18 +910,16 @@ func (db *DB) loadVFCache(ctx context.Context, virtualFileID int64) (*cachedVF, 
 		entry.spans = computeSpans(msgIDs, decodedSegSize, lastDecSize, segByteOffset, entry.size)
 	}
 
-	db.vfCacheMu.Lock()
-	// Lazily initialized rather than requiring every construction path to
-	// remember to do it -- confirmed live (CI, 2026-08-10): a *DB built
-	// directly as &DB{SQL: sqlDB} (bypassing Open, as several tests do to
-	// avoid a full pgxpool setup) left vfCache nil, and this write panicked
-	// ("assignment to entry in nil map") the moment a test actually reached
-	// a real virtual_files row instead of erroring out earlier.
-	if db.vfCache == nil {
-		db.vfCache = make(map[int64]*cachedVF)
+	if entry.rarEncryption != nil {
+		key, keyErr := rarcrypto.DeriveKey(entry.rarEncryption.password, rarcrypto.EncryptionParams{
+			Lg2Count: entry.rarEncryption.lg2Count,
+			Salt:     entry.rarEncryption.salt,
+		})
+		if keyErr != nil {
+			return nil, fmt.Errorf("encrypted RAR virtual file %d: %w", virtualFileID, keyErr)
+		}
+		entry.rarKey = key
 	}
-	db.vfCache[virtualFileID] = &entry
-	db.vfCacheMu.Unlock()
 	return &entry, nil
 }
 
@@ -1055,9 +1212,7 @@ func (db *DB) loadStoredRarVolumes(ctx context.Context, selectedReleaseID int64)
 // the next open picks up corrected decoded_segment_size / last_decoded_size
 // values written by calibration. Simplest correct approach: clear everything.
 func (db *DB) InvalidateVFCacheForNZBFile(_ int64) {
-	db.vfCacheMu.Lock()
-	db.vfCache = make(map[int64]*cachedVF)
-	db.vfCacheMu.Unlock()
+	db.vfLRUCache().purge()
 }
 
 // unavailableSegmentFetcher is a stub stream.SegmentFetcher used when

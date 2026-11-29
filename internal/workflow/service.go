@@ -2151,7 +2151,7 @@ func (s *Service) ClaimURLForFetch(ctx context.Context, rawURL string) bool {
 	}
 	claimed, err := s.repo.ClaimURLDispatchPersisted(ctx, rawURL, selectedURLCooldown)
 	if err != nil {
-		s.logger.Warn().Err(err).Str("url", rawURL).Msg("persisted URL-dispatch claim failed — falling back to in-memory cooldown only")
+		s.logger.Warn().Err(err).Str("url", observability.RedactURL(rawURL)).Msg("persisted URL-dispatch claim failed — falling back to in-memory cooldown only")
 		return s.claimURLInMemory(rawURL, now)
 	}
 	if !claimed {
@@ -3485,7 +3485,7 @@ func (s *Service) fetchAndBuildImportedNZB(ctx context.Context, current database
 		// selection is likely fine, we just don't need to hammer it again.
 		// Debug level: this is the expected, common case for every retry
 		// inside the short duplicate-fetch cooldown, not a fault.
-		s.logger.Debug().Int64("selectedReleaseId", current.SelectedReleaseID).Str("url", current.ExternalURL).Msg("download job: URL already claimed within cooldown — skipping")
+		s.logger.Debug().Int64("selectedReleaseId", current.SelectedReleaseID).Str("url", observability.RedactURL(current.ExternalURL)).Msg("download job: URL already claimed within cooldown — skipping")
 		return nil, nil, nil
 	}
 	if err := s.repo.MarkSelectedReleaseFetching(ctx, current.SelectedReleaseID); err != nil {

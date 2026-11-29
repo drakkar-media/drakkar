@@ -16,6 +16,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/mediadate"
+	"github.com/drakkar-media/drakkar/internal/observability"
 )
 
 // Client implements metadata lookups against the TMDB (The Movie Database)
@@ -791,6 +792,7 @@ func (c *Client) get(ctx context.Context, path string, values url.Values, target
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}

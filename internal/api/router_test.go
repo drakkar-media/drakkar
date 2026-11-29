@@ -650,7 +650,7 @@ func TestQueueEndpointIncludesWorkQueueStatus(t *testing.T) {
 
 func TestQueuePauseResumeEndpoints(t *testing.T) {
 	workflowSvc := workflowStub{workQueue: workflow.WorkQueueStatus{Paused: false, Depth: 3}}
-	router := Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	pauseReq := httptest.NewRequest(http.MethodPost, "/api/queue/pause", nil)
 	pauseRec := httptest.NewRecorder()
@@ -807,7 +807,7 @@ func TestWorkflowEndpoints(t *testing.T) {
 			{Name: "seerr", OK: true, Detail: "ok", CheckedAt: time.Now().UTC(), DurationMS: 12},
 		},
 	}}
-	router := Router(statusStub{}, queueSvc, workflowSvc, pub, maint, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, queueSvc, workflowSvc, pub, maint, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	requestsReq := httptest.NewRequest(http.MethodGet, "/api/requests", nil)
 	requestsRec := httptest.NewRecorder()
@@ -865,14 +865,14 @@ func TestWorkflowEndpoints(t *testing.T) {
 	if nzbHealthRec.Code != http.StatusAccepted || !strings.Contains(nzbHealthRec.Body.String(), `"queued":true`) {
 		t.Fatalf("unexpected nzb health response %d %s", nzbHealthRec.Code, nzbHealthRec.Body.String())
 	}
-	busyRouter := Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{running: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	busyRouter := asAdmin(Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{running: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 	busyHealthRec := httptest.NewRecorder()
 	busyRouter.ServeHTTP(busyHealthRec, httptest.NewRequest(http.MethodPost, "/api/maintenance/nzb-health-check", nil))
 	if busyHealthRec.Code != http.StatusConflict || !strings.Contains(busyHealthRec.Body.String(), `"running":true`) {
 		t.Fatalf("unexpected busy nzb health response %d %s", busyHealthRec.Code, busyHealthRec.Body.String())
 	}
 
-	archiveRepairRouter := Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{archiveRepairChanged: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	archiveRepairRouter := asAdmin(Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{archiveRepairChanged: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 	archiveRepairReq := httptest.NewRequest(http.MethodPost, "/api/maintenance/archive-range-repair", strings.NewReader(`{"selectedReleaseId":539532}`))
 	archiveRepairRec := httptest.NewRecorder()
 	archiveRepairRouter.ServeHTTP(archiveRepairRec, archiveRepairReq)
@@ -887,7 +887,7 @@ func TestWorkflowEndpoints(t *testing.T) {
 		t.Fatalf("expected bad request for missing selectedReleaseId, got %d %s", missingIDRec.Code, missingIDRec.Body.String())
 	}
 
-	busyArchiveRepairRouter := Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{archiveRepairRunning: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	busyArchiveRepairRouter := asAdmin(Router(statusStub{}, queueSvc, workflowSvc, pub, maintenanceStub{archiveRepairRunning: true}, cacheSvc, subtitles, blocklist, probes, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 	busyArchiveRepairRec := httptest.NewRecorder()
 	busyArchiveRepairRouter.ServeHTTP(busyArchiveRepairRec, httptest.NewRequest(http.MethodPost, "/api/maintenance/archive-range-repair", strings.NewReader(`{"selectedReleaseId":539532}`)))
 	if busyArchiveRepairRec.Code != http.StatusConflict || !strings.Contains(busyArchiveRepairRec.Body.String(), `"running":true`) {
@@ -1133,7 +1133,7 @@ func TestQueueActionEndpoint(t *testing.T) {
 	workflowSvc := workflowStub{
 		queueAct: workflow.QueueManageResult{QueueItemID: 4, Action: "remove_blocklist_and_search"},
 	}
-	router := Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/queue/4/action", strings.NewReader(`{"action":"remove_blocklist_and_search"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -1152,7 +1152,7 @@ func TestQueueBulkActionEndpoint(t *testing.T) {
 	workflowSvc := workflowStub{
 		queueBulk: workflow.BulkQueueRetryResult{Processed: 2, Retried: 2, Failed: 0, ProcessedQueues: []int64{4, 5}},
 	}
-	router := Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/queue/bulk-action", strings.NewReader(`{"queueItemIds":[4,5],"action":"remove_and_blocklist"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -1191,7 +1191,7 @@ func TestSearchUpgradesEndpoint(t *testing.T) {
 	workflowSvc := workflowStub{
 		upgrades: workflow.UpgradeSearchResult{Checked: 4, Upgraded: 2, Failed: 1},
 	}
-	router := Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/library/search-upgrades", nil)
 	rec := httptest.NewRecorder()
@@ -1251,7 +1251,7 @@ func itoa(value int64) string {
 
 func TestCustomFormatsImportEndpoint(t *testing.T) {
 	profiles := &profilesStub{}
-	router := Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	body := `[{"name":"BluRay","pattern":"(?i)bluray","score":50,"enabled":true}]`
 	req := httptest.NewRequest(http.MethodPost, "/api/custom-formats/import", strings.NewReader(body))
@@ -1266,7 +1266,7 @@ func TestCustomFormatsImportEndpoint(t *testing.T) {
 
 func TestIndexerPoliciesEndpoints(t *testing.T) {
 	profiles := &profilesStub{}
-	router := Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	// GET list
 	req := httptest.NewRequest(http.MethodGet, "/api/indexer-policies", nil)
@@ -1296,7 +1296,7 @@ func TestIndexerPoliciesEndpoints(t *testing.T) {
 
 func TestSubtitleProfilesEndpoints(t *testing.T) {
 	profiles := &profilesStub{}
-	router := Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := asAdmin(Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, profiles, nil, nil, nil, nil, nil, nil, nil, nil, nil))
 
 	// GET list
 	req := httptest.NewRequest(http.MethodGet, "/api/subtitle-profiles", nil)
@@ -1415,5 +1415,116 @@ func TestReadRecentLogTailBoundsReadAndDropsPartialLine(t *testing.T) {
 	}
 	if string(full) != content {
 		t.Fatalf("expected the full file when maxBytes exceeds its size, got: %q", string(full))
+	}
+}
+
+// asAdmin wraps h so every request carries admin claims, for tests that
+// exercise requireAdmin-gated routes' behavior rather than their gating.
+func asAdmin(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(auth.NewContext(r.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin"})))
+	})
+}
+
+// TestAdminGatedRoutes checks every destructive/system-wide route rejects a
+// non-admin (unauthenticated or role "user") with 403 and lets an admin
+// through to the handler (which may then answer 501/400 with nil services).
+func TestAdminGatedRoutes(t *testing.T) {
+	router := Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/api/integrations/probe"},
+		{http.MethodPost, "/api/queue/pause"},
+		{http.MethodPost, "/api/queue/resume"},
+		{http.MethodPost, "/api/queue/retry-failed"},
+		{http.MethodPost, "/api/queue/bulk-action"},
+		{http.MethodPost, "/api/queue/failed/action"},
+		{http.MethodPost, "/api/queue/clear-failed"},
+		{http.MethodPost, "/api/library/search-upgrades"},
+		{http.MethodPost, "/api/subtitles/bulk"},
+		{http.MethodPost, "/api/requests/sync"},
+		{http.MethodPost, "/api/requests/push-library"},
+		{http.MethodPost, "/api/library/search-pending"},
+		{http.MethodPost, "/api/library/republish-pending"},
+		{http.MethodPost, "/api/library/reset-orphaned-available"},
+		{http.MethodPost, "/api/library/backfill-metadata"},
+		{http.MethodPost, "/api/library/fill-missing-episodes"},
+		{http.MethodPost, "/api/cache/prune"},
+		{http.MethodPost, "/api/maintenance/nzb-health-check"},
+		{http.MethodPost, "/api/maintenance/archive-range-repair"},
+		{http.MethodPost, "/api/health/check"},
+		{http.MethodGet, "/api/logs"},
+		{http.MethodPost, "/api/profiles"},
+		{http.MethodDelete, "/api/profiles/3"},
+		{http.MethodPut, "/api/quality-definitions/3"},
+		{http.MethodPost, "/api/streams/abc/stop"},
+		{http.MethodPost, "/api/plex/test"},
+		{http.MethodPost, "/api/plex/refresh"},
+		{http.MethodPost, "/api/plex/oauth/start"},
+		{http.MethodPost, "/api/plex/oauth/poll"},
+		{http.MethodPost, "/api/jellyfin/test"},
+		{http.MethodPost, "/api/jellyfin/refresh"},
+		{http.MethodPost, "/api/custom-formats"},
+		{http.MethodPut, "/api/custom-formats/3"},
+		{http.MethodDelete, "/api/custom-formats/3"},
+		{http.MethodPost, "/api/custom-formats/import"},
+		{http.MethodPost, "/api/release-block-rules"},
+		{http.MethodPut, "/api/release-block-rules/3"},
+		{http.MethodDelete, "/api/release-block-rules/3"},
+		{http.MethodPost, "/api/release-block-rules/import"},
+		{http.MethodPost, "/api/release-block-rules/test"},
+		{http.MethodPost, "/api/indexer-policies"},
+		{http.MethodPut, "/api/indexer-policies/3"},
+		{http.MethodDelete, "/api/indexer-policies/3"},
+		{http.MethodPost, "/api/subtitle-profiles"},
+		{http.MethodPut, "/api/subtitle-profiles/3"},
+		{http.MethodDelete, "/api/subtitle-profiles/3"},
+	}
+	for _, rt := range routes {
+		for _, claims := range []*auth.Claims{nil, {UserID: 2, Username: "viewer", Role: "user"}} {
+			req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`))
+			if claims != nil {
+				req = req.WithContext(auth.NewContext(req.Context(), *claims))
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s as %v: status %d, want 403", rt.method, rt.path, claims, rec.Code)
+			}
+		}
+		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`))
+		req = req.WithContext(auth.NewContext(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin"}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
+			t.Errorf("%s %s as admin: status %d, want handler to run", rt.method, rt.path, rec.Code)
+		}
+	}
+}
+
+// TestOrdinaryUserRoutesNotAdminGated guards against over-gating: a plain
+// "user" must still reach request/picker/playback-style routes.
+func TestOrdinaryUserRoutesNotAdminGated(t *testing.T) {
+	router := Router(statusStub{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/api/discover/request"},
+		{http.MethodPost, "/api/library/42/search"},
+		{http.MethodPost, "/api/library/42/replacements"},
+		{http.MethodPost, "/api/releases/7/select"},
+		{http.MethodPost, "/api/library/42/manual-import"},
+		{http.MethodPost, "/api/queue/4/retry"},
+		// per-item actions on the details/downloads pages, used by every role
+		{http.MethodPost, "/api/queue/4/action"},
+		{http.MethodDelete, "/api/subtitle-files/3"},
+		{http.MethodPost, "/api/library/42/reset"},
+		{http.MethodPost, "/api/library/42/republish"},
+	}
+	for _, rt := range routes {
+		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`))
+		req = req.WithContext(auth.NewContext(req.Context(), auth.Claims{UserID: 2, Username: "viewer", Role: "user"}))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusForbidden {
+			t.Errorf("%s %s as user: got 403, want not admin-gated", rt.method, rt.path)
+		}
 	}
 }

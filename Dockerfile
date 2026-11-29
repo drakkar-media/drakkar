@@ -5,9 +5,9 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM postgres:16-bookworm AS postgres-tools
+FROM postgres:16-trixie AS postgres-tools
 
-FROM golang:1.26-bookworm AS build
+FROM golang:1.27-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY third_party/ ./third_party/
@@ -28,7 +28,7 @@ ENV CGO_ENABLED=1
 RUN go build -tags rapidyenc -o /out/drakkar ./cmd/drakkar
 RUN go build -o /out/drakkar-restore ./cmd/drakkar-restore
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 # wget is used by the container healthcheck (docker-compose.yml) -- alpine's
 # base image included it implicitly (busybox), debian-slim does not, so the
 # healthcheck silently failed every 15s ("wget: not found", exit 1) from the
@@ -56,5 +56,9 @@ COPY --from=build /src/migrations /app/migrations
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod 0755 /app/docker-entrypoint.sh
 RUN pg_dump --version | grep -q '16\.' && pg_restore --version | grep -q '16\.'
+# Soft heap target for the Go GC (not a hard cap): keeps the collector from
+# letting the heap balloon to ~2x live under heavy segment churn on a host
+# shared with the media server. Override per deployment if needed.
+ENV GOMEMLIMIT=6GiB
 EXPOSE 8080
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

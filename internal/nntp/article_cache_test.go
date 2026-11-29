@@ -132,7 +132,7 @@ func TestConfirmMissingRequiresAgreementAtBackgroundPriority(t *testing.T) {
 		cached := NewCachedFallbackSource(fallback)
 		cached.markMissing("msg1", throttleTTL) // provisional mark, as markAndMaybeConfirm does before confirming
 
-		cached.confirmMissing("msg1", stream.PriorityBackground, false)
+		cached.confirmMissing("msg1", stream.PriorityBackground)
 
 		cached.mu.Lock()
 		expiry := cached.missing["msg1"]
@@ -151,7 +151,7 @@ func TestConfirmMissingRequiresAgreementAtBackgroundPriority(t *testing.T) {
 		cached := NewCachedFallbackSource(fallback)
 		cached.markMissing("msg1", throttleTTL)
 
-		cached.confirmMissing("msg1", stream.PriorityBackground, false)
+		cached.confirmMissing("msg1", stream.PriorityBackground)
 
 		cached.mu.Lock()
 		expiry := cached.missing["msg1"]
@@ -172,7 +172,7 @@ func TestMarkAndMaybeConfirmSkipsConfirmationAtInteractivePriority(t *testing.T)
 	fallback := NewFallbackSource([]NamedArticleSource{{Name: "provider1", Source: stub}}, 1)
 	cached := NewCachedFallbackSource(fallback)
 
-	cached.markAndMaybeConfirm("msg1", stream.PriorityInteractive, false, missingArticleTTL)
+	cached.markAndMaybeConfirm("msg1", stream.PriorityInteractive, missingArticleTTL)
 
 	cached.mu.Lock()
 	expiry := cached.missing["msg1"]

@@ -24,6 +24,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/httperr"
+	"github.com/drakkar-media/drakkar/internal/observability"
 )
 
 // defaultSearchInterval is the minimum gap between consecutive Hydra API calls.
@@ -342,6 +343,7 @@ func (c *Client) Probe(ctx context.Context) error {
 		return err
 	}
 	resp, err := c.httpClient.Load().Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return err
 	}
@@ -406,6 +408,7 @@ func (c *Client) SyncProxy(ctx context.Context, enabled bool, proxy ProxyConfig)
 		return err
 	}
 	getResp, err := c.httpClient.Load().Do(getReq)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return fmt.Errorf("nzbhydra2 get config: %w", err)
 	}
@@ -498,6 +501,7 @@ func (c *Client) SyncProxy(ctx context.Context, enabled bool, proxy ProxyConfig)
 		}
 	}
 	putResp, err := c.httpClient.Load().Do(putReq)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return fmt.Errorf("nzbhydra2 put config: %w", err)
 	}
@@ -548,6 +552,7 @@ func (c *Client) Indexers(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	resp, err := c.httpClient.Load().Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return nil, err
 	}
@@ -768,6 +773,7 @@ func (c *Client) doSearchRequest(ctx context.Context, u *url.URL) ([]SearchResul
 		return nil, err
 	}
 	resp, err := c.httpClient.Load().Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return nil, err
 	}

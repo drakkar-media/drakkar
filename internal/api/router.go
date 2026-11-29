@@ -508,7 +508,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	r.Get("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, status.Status())
 	})
-	r.Post("/api/integrations/probe", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/integrations/probe", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if probeSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("integration probe unavailable"))
 			return
@@ -519,7 +519,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusAccepted, report)
-	})
+	}))
 	r.Get("/api/queue", func(w http.ResponseWriter, r *http.Request) {
 		items, err := queue.ListQueue(r.Context())
 		if err != nil {
@@ -536,7 +536,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items, "workQueue": workQueue})
 	})
-	r.Post("/api/queue/pause", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/queue/pause", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -548,8 +548,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		publishMutation("queue.pause", map[string]any{"paused": result.Paused, "depth": result.Depth})
 		respondJSON(w, http.StatusAccepted, result)
-	})
-	r.Post("/api/queue/resume", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/queue/resume", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -561,7 +561,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		publishMutation("queue.resume", map[string]any{"paused": result.Paused, "depth": result.Depth})
 		respondJSON(w, http.StatusAccepted, result)
-	})
+	}))
 	r.Get("/api/dashboard/home", func(w http.ResponseWriter, r *http.Request) {
 		if catalogSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("catalog unavailable"))
@@ -693,7 +693,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		publishMutation("queue.resume", map[string]any{"queueItemId": id})
 		respondJSON(w, http.StatusAccepted, map[string]bool{"paused": false})
 	})
-	r.Post("/api/queue/retry-failed", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/queue/retry-failed", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -712,7 +712,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("queue.retry_failed", map[string]any{"processed": result.Processed, "retried": result.Retried, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
+	}))
 	r.Post("/api/queue/{id}/action", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
@@ -737,7 +737,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		publishMutation("queue.action", map[string]any{"queueItemId": id, "action": result.Action})
 		respondJSON(w, http.StatusAccepted, result)
 	})
-	r.Post("/api/queue/bulk-action", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/queue/bulk-action", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -761,8 +761,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		publishMutation("queue.bulk_action", map[string]any{"queueItemIds": body.QueueItemIDs, "action": body.Action, "processed": result.Processed, "retried": result.Retried, "failed": result.Failed})
 		respondJSON(w, http.StatusAccepted, result)
-	})
-	r.Post("/api/queue/failed/action", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/queue/failed/action", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -790,8 +790,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("queue.failed_action", map[string]any{"action": action, "processed": result.Processed, "retried": result.Retried, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true, "action": action})
-	})
-	r.Post("/api/queue/clear-failed", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/queue/clear-failed", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusServiceUnavailable, errors.New("workflow service unavailable"))
 			return
@@ -803,7 +803,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		publishMutation("queue.clear_failed", map[string]any{"cleared": n})
 		respondJSON(w, http.StatusOK, map[string]any{"cleared": n})
-	})
+	}))
 	r.Post("/api/nzbs/import", func(w http.ResponseWriter, r *http.Request) {
 		item, err := importNZBRequest(r, queue)
 		if err != nil {
@@ -1028,7 +1028,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"currentFile": current})
 	})
-	r.Post("/api/library/search-upgrades", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/library/search-upgrades", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1043,7 +1043,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.search_upgrades", map[string]any{"checked": result.Checked, "upgraded": result.Upgraded, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
+	}))
 
 	r.Post("/api/library/{id}/replacements", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
@@ -1114,7 +1114,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, result)
 	})
-	r.Post("/api/subtitles/bulk", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/subtitles/bulk", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if subtitleSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("subtitles unavailable"))
 			return
@@ -1167,7 +1167,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		default:
 			respondError(w, http.StatusBadRequest, fmt.Errorf("unknown action %q", payload.Action))
 		}
-	})
+	}))
 	r.Get("/api/subtitles/{libraryItemId}", func(w http.ResponseWriter, r *http.Request) {
 		if subtitleSvc == nil {
 			respondJSON(w, http.StatusOK, map[string]any{"items": []any{}})
@@ -1463,7 +1463,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": sessions})
 	})
-	r.Post("/api/requests/sync", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/requests/sync", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1484,8 +1484,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("requests.sync", map[string]any{"seen": result.Seen, "created": result.Created})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/requests/push-library", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/requests/push-library", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1500,7 +1500,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.push_library", map[string]any{"moviesPushed": result.MoviesPushed, "showsPushed": result.ShowsPushed, "moviesSkipped": result.MoviesSkipped, "showsSkipped": result.ShowsSkipped})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
+	}))
 	r.Post("/api/discover/request", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
@@ -1558,7 +1558,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		publishMutation("requests.sync", map[string]any{"seen": result.Seen, "created": result.Created})
 		respondJSON(w, http.StatusAccepted, result)
 	})
-	r.Post("/api/library/search-pending", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/library/search-pending", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1573,7 +1573,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.search_pending", map[string]any{"processed": result.Processed, "searched": result.Searched, "selected": result.Selected, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
+	}))
 	r.Post("/api/library/{id}/search", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
@@ -1770,7 +1770,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		publishMutation("library.restore_rejected", map[string]any{"libraryItemId": id, "restored": result.Restored})
 		respondJSON(w, http.StatusAccepted, result)
 	})
-	r.Post("/api/library/republish-pending", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/library/republish-pending", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if publication == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("publication unavailable"))
 			return
@@ -1785,8 +1785,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.republish_pending", map[string]any{"processed": result.Processed, "republished": result.Republished, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/library/reset-orphaned-available", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/library/reset-orphaned-available", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1801,8 +1801,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.reset_orphaned", map[string]any{"found": result.Found, "reset": result.Reset, "failed": result.Failed})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/library/backfill-metadata", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/library/backfill-metadata", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1817,8 +1817,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.backfill_metadata", map[string]any{"processedMovies": result.ProcessedMovies, "processedShows": result.ProcessedShows, "enriched": result.Enriched, "failed": result.Failed, "skipped": result.Skipped})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/library/fill-missing-episodes", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/library/fill-missing-episodes", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("workflow unavailable"))
 			return
@@ -1833,8 +1833,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("library.fill_missing_episodes", map[string]any{"showsProcessed": result.ShowsProcessed, "episodesFound": result.EpisodesFound, "itemsCreated": result.ItemsCreated})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/cache/prune", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/cache/prune", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if cacheSvc == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("cache pruning unavailable"))
 			return
@@ -1858,8 +1858,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/maintenance/nzb-health-check", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/maintenance/nzb-health-check", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if maintenance == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("maintenance unavailable"))
 			return
@@ -1881,8 +1881,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("maintenance.nzb_health_check", map[string]any{"scannedRows": result.ScannedRows, "resetItems": result.ResetItems})
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
-	r.Post("/api/maintenance/archive-range-repair", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/maintenance/archive-range-repair", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if maintenance == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("maintenance unavailable"))
 			return
@@ -1911,7 +1911,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		publishMutation("maintenance.archive_range_repair", map[string]any{"selectedReleaseId": body.SelectedReleaseID, "changed": changed})
 		respondJSON(w, http.StatusOK, map[string]any{"changed": changed})
-	})
+	}))
 	r.Get("/api/events", broker.ServeHTTP)
 	r.Get("/api/health/summary", func(w http.ResponseWriter, r *http.Request) {
 		if healthRepo == nil {
@@ -1950,7 +1950,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, page)
 	})
-	r.Post("/api/health/check", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/health/check", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if healthRepo == nil {
 			respondJSON(w, http.StatusOK, map[string]any{"queued": true})
 			return
@@ -1981,7 +1981,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			publishMutation("health.check", map[string]any{"checked": checked, "healthy": healthy})
 		}()
 		respondJSON(w, http.StatusOK, map[string]any{"queued": true})
-	})
+	}))
 	r.Get("/api/health/consistency", func(w http.ResponseWriter, r *http.Request) {
 		if healthRepo == nil {
 			respondJSON(w, http.StatusOK, map[string]any{"items": []any{}})
@@ -2182,7 +2182,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	}))
 
 	// Recent structured log lines from the application log file.
-	r.Get("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+	r.Get("/api/logs", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		pageSize := 200
 		if n, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && n > 0 && n <= 2000 {
 			pageSize = n
@@ -2230,7 +2230,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			end = total
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"lines": matched[start:end], "page": page, "pageSize": pageSize, "total": total})
-	})
+	}))
 	// Quality profiles — CRUD for user-configurable release ranking preferences.
 	r.Get("/api/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
@@ -2247,7 +2247,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
 	})
-	r.Post("/api/profiles", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/profiles", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -2267,8 +2267,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusOK, saved)
-	})
-	r.Delete("/api/profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Delete("/api/profiles/{id}", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -2282,7 +2282,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": id})
-	})
+	}))
 	r.Get("/api/quality-definitions", func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
@@ -2295,7 +2295,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"definitions": defs})
 	})
-	r.Put("/api/quality-definitions/{id}", func(w http.ResponseWriter, r *http.Request) {
+	r.Put("/api/quality-definitions/{id}", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -2316,7 +2316,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusOK, updated)
-	})
+	}))
 	// Manual search — proxy a free-text Hydra query and return scored candidates.
 	r.Get("/api/search/manual", func(w http.ResponseWriter, r *http.Request) {
 		if workflowSvc == nil {
@@ -2433,7 +2433,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		respondJSON(w, http.StatusOK, map[string]any{"entries": entries})
 	})
 
-	r.Post("/api/streams/{sessionId}/stop", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/streams/{sessionId}/stop", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if streamsProvider == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("streams unavailable"))
 			return
@@ -2441,7 +2441,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		sessionID := chi.URLParam(r, "sessionId")
 		streamsProvider.Stop(sessionID)
 		respondJSON(w, http.StatusOK, map[string]any{"stopped": true})
-	})
+	}))
 
 	// Per-library-item quality profile override.
 	r.Get("/api/library/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
@@ -2528,15 +2528,15 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		respondJSON(w, http.StatusOK, map[string]any{"path": clean, "entries": result})
 	})
 	// Plex integration
-	r.Post("/api/plex/test", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/plex/test", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if plexClient == nil || !plexClient.Enabled() {
 			respondJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "plex not configured"})
 			return
 		}
 		result := plexClient.Test(r.Context())
 		respondJSON(w, http.StatusOK, result)
-	})
-	r.Post("/api/plex/refresh", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/plex/refresh", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if plexClient == nil || !plexClient.Enabled() {
 			respondError(w, http.StatusNotImplemented, errors.New("plex not configured"))
 			return
@@ -2555,7 +2555,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			}
 		}()
 		respondJSON(w, http.StatusAccepted, map[string]any{"queued": true})
-	})
+	}))
 	r.Get("/api/plex/libraries", func(w http.ResponseWriter, r *http.Request) {
 		if plexClient == nil || !plexClient.Enabled() {
 			respondJSON(w, http.StatusOK, map[string]any{"libraries": []any{}})
@@ -2569,15 +2569,15 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		respondJSON(w, http.StatusOK, map[string]any{"libraries": libs})
 	})
 	// Plex OAuth PIN flow
-	r.Post("/api/plex/oauth/start", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/plex/oauth/start", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		pin, err := plex.StartOAuth(r.Context())
 		if err != nil {
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
 		respondJSON(w, http.StatusOK, pin)
-	})
-	r.Post("/api/plex/oauth/poll", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/plex/oauth/poll", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			PinID int64 `json:"pinId"`
 		}
@@ -2599,18 +2599,18 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusOK, result)
-	})
+	}))
 
 	// Jellyfin integration
-	r.Post("/api/jellyfin/test", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/api/jellyfin/test", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if jellyfinClient == nil || !jellyfinClient.Enabled() {
 			respondJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "jellyfin not configured"})
 			return
 		}
 		result := jellyfinClient.Test(r.Context())
 		respondJSON(w, http.StatusOK, result)
-	})
-	r.Post("/api/jellyfin/refresh", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	r.Post("/api/jellyfin/refresh", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if jellyfinClient == nil || !jellyfinClient.Enabled() {
 			respondError(w, http.StatusNotImplemented, errors.New("jellyfin not configured"))
 			return
@@ -2620,7 +2620,7 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"status": "refreshed"})
-	})
+	}))
 
 	// ── Grab history ────────────────────────────────────────────────────────────
 	r.Get("/api/library/{id}/grab-history", func(w http.ResponseWriter, r *http.Request) {
@@ -2900,7 +2900,13 @@ func parseInt64URLParam(w http.ResponseWriter, r *http.Request, paramName string
 // requireAdmin wraps a handler so only an authenticated admin can reach it.
 // Settings, policies, and the blocklist expose credentials and system-wide
 // behavior — a non-admin "user" account (creatable via handleCreateUser)
-// must not be able to read or mutate them.
+// must not be able to read or mutate them. The same applies to destructive
+// or system-wide actions (bulk queue/library operations, maintenance, cache
+// prune, stream stop, media-server integration, ranking/profile config and
+// logs). Ordinary per-item actions (requesting media, searching/grabbing
+// from the release picker, per-item queue actions, resetting/republishing
+// or deleting a subtitle on one item, own account, playback) stay ungated; see
+// TestAdminGatedRoutes / TestOrdinaryUserRoutesNotAdminGated.
 func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := auth.FromContext(r.Context())

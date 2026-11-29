@@ -15,6 +15,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/mediadate"
+	"github.com/drakkar-media/drakkar/internal/observability"
 )
 
 // Client implements metadata lookups against the TheTVDB v4 API.
@@ -99,6 +100,7 @@ func (c *Client) seriesDetailsOnce(ctx context.Context, tvdbID int64) (SeriesDet
 		return SeriesDetails{}, 0, err
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return SeriesDetails{}, 0, err
 	}
@@ -186,6 +188,7 @@ func (c *Client) login(ctx context.Context, apiKey string) (string, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return "", err
 	}

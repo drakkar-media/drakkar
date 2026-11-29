@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/mediaserver"
+	"github.com/drakkar-media/drakkar/internal/observability"
 )
 
 type plexEndpoint struct {
@@ -392,6 +393,7 @@ func (c *Client) cloudRequest(ctx context.Context, method, requestPath string, o
 	req.Header.Set("X-Plex-Client-Identifier", "drakkar")
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return 0, err
 	}

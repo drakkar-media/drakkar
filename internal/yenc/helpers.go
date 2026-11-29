@@ -3,42 +3,63 @@ package yenc
 import (
 	"bytes"
 	"hash/crc32"
-	"strings"
 )
 
-// splitLines normalizes CRLF and lone-CR line endings to LF before splitting
-// body into lines, since NNTP article bodies may use either depending on the
-// posting server, and the yEnc header/data parsers assume a single
-// consistent line boundary.
-func splitLines(body []byte) [][]byte {
-	normalized := strings.ReplaceAll(string(body), "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	raw := strings.Split(normalized, "\n")
-	out := make([][]byte, 0, len(raw))
-	for _, line := range raw {
-		out = append(out, []byte(line))
+// nextLine returns the line starting at body[pos] and the position just past
+// its terminator. "\r\n", a lone "\r" and "\n" each end a line, since NNTP
+// article bodies may use any of them depending on the posting server. It
+// yields exactly the lines strings.Split would after normalizing CRLF and CR
+// to LF -- including a final (possibly empty) line after the last terminator
+// -- but as zero-copy subslices of body. Iterate with
+//
+//	for pos := 0; pos <= len(body); { line, pos = nextLine(body, pos) ... }
+//
+// This replaced a splitLines that copied the ~768KB body three times plus
+// once per line, a top allocator in production profiles.
+func nextLine(body []byte, pos int) ([]byte, int) {
+	rest := body[pos:]
+	i := bytes.IndexAny(rest, "\r\n")
+	if i < 0 {
+		return rest, len(body) + 1
 	}
-	return out
+	next := pos + i + 1
+	if rest[i] == '\r' && i+1 < len(rest) && rest[i+1] == '\n' {
+		next++
+	}
+	return rest[:i:i], next
 }
 
-// verifyExpectedCRCLines verifies decoded against the =yend crc32/pcrc32
-// footer found in lines, for a caller that already has the article split
-// into lines (e.g. DecodeArticle, which needs the same split for its own
-// decoding pass) — avoids re-splitting the same ~700KB article body again.
-func verifyExpectedCRCLines(lines [][]byte, decoded []byte) error {
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := lines[i]
-		if !bytes.HasPrefix(line, []byte("=yend ")) {
-			continue
+// lastYendLine returns the last line of body starting with "=yend ", found
+// by scanning backwards so callers don't walk the whole data section.
+func lastYendLine(body []byte) ([]byte, bool) {
+	prefix := []byte("=yend ")
+	end := len(body)
+	for {
+		idx := bytes.LastIndex(body[:end], prefix)
+		if idx < 0 {
+			return nil, false
 		}
-		actual := crc32.ChecksumIEEE(decoded)
-		if expected, ok := parseHexUint32(line, "pcrc32"); ok && actual != expected {
-			return ErrCRCMismatch
+		if idx == 0 || body[idx-1] == '\n' || body[idx-1] == '\r' {
+			line, _ := nextLine(body, idx)
+			return line, true
 		}
-		if expected, ok := parseHexUint32(line, "crc32"); ok && actual != expected {
-			return ErrCRCMismatch
-		}
+		end = idx + len(prefix) - 1 // keep searching strictly before idx's match
+	}
+}
+
+// verifyExpectedCRC verifies decoded against the last =yend line's
+// crc32/pcrc32 values in body. No =yend line, or no parseable CRC, passes.
+func verifyExpectedCRC(body []byte, decoded []byte) error {
+	line, ok := lastYendLine(body)
+	if !ok {
 		return nil
+	}
+	actual := crc32.ChecksumIEEE(decoded)
+	if expected, ok := parseHexUint32(line, "pcrc32"); ok && actual != expected {
+		return ErrCRCMismatch
+	}
+	if expected, ok := parseHexUint32(line, "crc32"); ok && actual != expected {
+		return ErrCRCMismatch
 	}
 	return nil
 }

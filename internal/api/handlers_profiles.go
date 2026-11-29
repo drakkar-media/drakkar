@@ -30,7 +30,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
-	r.Post("/api/custom-formats", func(w http.ResponseWriter, rq *http.Request) {
+	r.Post("/api/custom-formats", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -46,8 +46,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, saved)
-	})
-	r.Put("/api/custom-formats/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Put("/api/custom-formats/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -68,8 +68,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, updated)
-	})
-	r.Delete("/api/custom-formats/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Delete("/api/custom-formats/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -83,8 +83,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": id})
-	})
-	r.Post("/api/custom-formats/import", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Post("/api/custom-formats/import", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -102,7 +102,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			}
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"imported": imported, "total": len(formats)})
-	})
+	}))
 
 	// ── Release block rules ──────────────────────────────────────────────────────
 	r.Get("/api/release-block-rules", func(w http.ResponseWriter, rq *http.Request) {
@@ -120,7 +120,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
-	r.Post("/api/release-block-rules", func(w http.ResponseWriter, rq *http.Request) {
+	r.Post("/api/release-block-rules", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -140,8 +140,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, saved)
-	})
-	r.Put("/api/release-block-rules/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Put("/api/release-block-rules/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -166,8 +166,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, updated)
-	})
-	r.Post("/api/release-block-rules/import", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Post("/api/release-block-rules/import", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -190,8 +190,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			}
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"imported": imported, "total": len(rules)})
-	})
-	r.Delete("/api/release-block-rules/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Delete("/api/release-block-rules/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -205,8 +205,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": id})
-	})
-	r.Post("/api/release-block-rules/test", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Post("/api/release-block-rules/test", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -235,7 +235,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 		}
 		result := ranking.TestBlockRules(rules, req.Title, req.MediaType)
 		respondJSON(w, http.StatusOK, result)
-	})
+	}))
 
 	// ── Indexer policies ─────────────────────────────────────────────────────────
 	r.Get("/api/indexer-policies", func(w http.ResponseWriter, rq *http.Request) {
@@ -253,7 +253,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
-	r.Post("/api/indexer-policies", func(w http.ResponseWriter, rq *http.Request) {
+	r.Post("/api/indexer-policies", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -273,8 +273,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, saved)
-	})
-	r.Put("/api/indexer-policies/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Put("/api/indexer-policies/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -295,8 +295,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, updated)
-	})
-	r.Delete("/api/indexer-policies/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Delete("/api/indexer-policies/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -310,7 +310,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": id})
-	})
+	}))
 
 	// ── Subtitle profiles ─────────────────────────────────────────────────────────
 	r.Get("/api/subtitle-profiles", func(w http.ResponseWriter, rq *http.Request) {
@@ -328,7 +328,7 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
-	r.Post("/api/subtitle-profiles", func(w http.ResponseWriter, rq *http.Request) {
+	r.Post("/api/subtitle-profiles", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -348,8 +348,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, saved)
-	})
-	r.Put("/api/subtitle-profiles/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Put("/api/subtitle-profiles/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -370,8 +370,8 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, updated)
-	})
-	r.Delete("/api/subtitle-profiles/{id}", func(w http.ResponseWriter, rq *http.Request) {
+	}))
+	r.Delete("/api/subtitle-profiles/{id}", requireAdmin(func(w http.ResponseWriter, rq *http.Request) {
 		if repo == nil {
 			respondError(w, http.StatusNotImplemented, errors.New("profiles unavailable"))
 			return
@@ -385,5 +385,5 @@ func registerProfileRoutes(r chi.Router, repo ProfilesRepository) {
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"deleted": id})
-	})
+	}))
 }

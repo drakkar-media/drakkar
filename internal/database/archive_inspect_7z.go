@@ -54,6 +54,10 @@ func inspect7zArchive(ctx context.Context, archive *ImportedArchive, fileByName 
 // back into a specific volume + local offset (splitArchiveRange).
 func buildImportedArchiveReader(ctx context.Context, volumes []ImportedArchiveVolume, fileByName map[string]ImportedNZBFile, fetcher stream.SegmentFetcher) (io.ReaderAt, map[int]int64, int64, error) {
 	spans := make([]stream.SegmentSpan, 0)
+	// volumeBases[SegmentID] is the cumulative offset of that segment's
+	// volume, so volumeOffsetFetcher can hand the NNTP fetcher per-volume
+	// positions (what yEnc begin= declares) instead of the concatenated ones.
+	volumeBases := make([]int64, 0)
 	volumeSizes := make(map[int]int64, len(volumes))
 	var totalSize int64
 	for _, volume := range volumes {
@@ -72,17 +76,68 @@ func buildImportedArchiveReader(ctx context.Context, volumes []ImportedArchiveVo
 				return nil, nil, 0, errArchiveHeadersInvalid
 			}
 			spans = append(spans, stream.SegmentSpan{
+				SegmentID: int64(len(spans)),
 				MessageID: segment.MessageID,
 				Start:     totalSize + segment.DecodedStartOffset,
 				End:       totalSize + segment.DecodedEndOffset,
 			})
+			volumeBases = append(volumeBases, totalSize)
 		}
 		totalSize += actualSize
 	}
 	return archiveReaderAt{
 		ctx: ctx,
-		vf:  stream.NewDirectNzbReader("archive", totalSize, spans, fetcher, nil),
+		vf:  stream.NewDirectNzbReader("archive", totalSize, spans, volumeOffsetFetcher{inner: fetcher, bases: volumeBases}, nil),
 	}, volumeSizes, totalSize, nil
+}
+
+// volumeOffsetFetcher shifts the concatenated multi-volume positions that
+// DirectNzbReader requests back into each volume's own decoded space before
+// fetching, and shifts the actual span it reports forward again so
+// DirectNzbReader's realignment keeps working in concatenated space. Without
+// it every segment past the first volume failed the fetcher's yEnc-position
+// sanity check (off by the preceding volumes' total size).
+type volumeOffsetFetcher struct {
+	inner stream.SegmentFetcher
+	bases []int64
+}
+
+func (f volumeOffsetFetcher) base(segmentID int64) int64 {
+	if segmentID < 0 || segmentID >= int64(len(f.bases)) {
+		return 0
+	}
+	return f.bases[segmentID]
+}
+
+func shiftSegmentRange(seg stream.SegmentRange, delta int64) stream.SegmentRange {
+	seg.RangeStart -= delta
+	seg.RangeEnd -= delta
+	seg.SegmentStart -= delta
+	seg.SegmentEnd -= delta
+	return seg
+}
+
+func (f volumeOffsetFetcher) FetchRange(ctx context.Context, segment stream.SegmentRange) ([]byte, error) {
+	return f.inner.FetchRange(ctx, shiftSegmentRange(segment, f.base(segment.SegmentID)))
+}
+
+func (f volumeOffsetFetcher) FetchRangeInfo(ctx context.Context, segment stream.SegmentRange) ([]byte, stream.SegmentSpan, error) {
+	delta := f.base(segment.SegmentID)
+	shifted := shiftSegmentRange(segment, delta)
+	aware, ok := f.inner.(interface {
+		FetchRangeInfo(ctx context.Context, segment stream.SegmentRange) ([]byte, stream.SegmentSpan, error)
+	})
+	if !ok {
+		block, err := f.inner.FetchRange(ctx, shifted)
+		return block, stream.SegmentSpan{SegmentID: segment.SegmentID, MessageID: segment.MessageID, Start: segment.SegmentStart, End: segment.SegmentEnd}, err
+	}
+	block, actual, err := aware.FetchRangeInfo(ctx, shifted)
+	if actual.MessageID != "" {
+		actual.SegmentID = segment.SegmentID
+		actual.Start += delta
+		actual.End += delta
+	}
+	return block, actual, err
 }
 
 // importedFileActualSize does a live fetch of the last segment's real

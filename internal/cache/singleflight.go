@@ -2,6 +2,9 @@ package cache
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 )
 
@@ -53,15 +56,28 @@ func (s *SingleFlight) Do(ctx context.Context, key string, fn FetchFunc) ([]byte
 	s.flights[key] = active
 	s.mu.Unlock()
 
+	s.run(ctx, key, active, fn)
+	return active.data, active.err
+}
+
+// run executes fn for active and always releases the flight, even if fn
+// panics: without the deferred cleanup a panic left key in flights forever
+// with done never closed, wedging every later caller for that key. The panic
+// is converted into an error shared by the owner and all waiters.
+func (s *SingleFlight) run(ctx context.Context, key string, active *flight, fn FetchFunc) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("singleflight: fetch panicked", "key", key, "panic", r, "stack", string(debug.Stack()))
+			active.data = nil
+			active.err = fmt.Errorf("singleflight: fetch for %q panicked: %v", key, r)
+		}
+		s.mu.Lock()
+		delete(s.flights, key)
+		s.mu.Unlock()
+		close(active.done)
+	}()
 	// Use a detached context so that cancelling the owner (e.g. a prefetch
 	// whose window was invalidated by a seek) does not abort the fetch and
 	// poison all waiting interactive readers.
 	active.data, active.err = fn(context.WithoutCancel(ctx))
-	close(active.done)
-
-	s.mu.Lock()
-	delete(s.flights, key)
-	s.mu.Unlock()
-
-	return active.data, active.err
 }

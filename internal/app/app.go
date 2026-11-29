@@ -483,6 +483,13 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	// pools -> fallback -> scheduler -> disk/RAM caches) behind a
 	// swap-pointer, mirroring dynamicWorkQueue's pattern, so a Usenet
 	// provider settings change can rebuild it and swap it in live.
+	//
+	// blockCache is the ONE FileCache over rt.BlockCachePath. Registering it
+	// with nntp makes every (re)built pipeline's disk-decoded cache use it,
+	// and the cache stats/prune service and metrics collector below share
+	// it too, so they all see the same in-memory index.
+	blockCache := cache.NewFileCache(rt.BlockCachePath, rt.DiskCacheLimitBytes)
+	nntp.ShareFileCache(rt.BlockCachePath, blockCache)
 	dynamicArticleSrc := newDynamicArticleSource(rt, logger)
 	dynamicArticleSrc.Rebuild(ctx, cfg.Usenet, privacyMgr)
 	db.SegmentFetcher = dynamicArticleSrc
@@ -640,7 +647,7 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 		logger:           logger,
 		archiveRepairSvc: archiveRepairSvc,
 	}
-	cacheSvc := cache.NewService(cache.NewFileCache(rt.BlockCachePath, rt.DiskCacheLimitBytes))
+	cacheSvc := cache.NewService(blockCache)
 	catalogSvc := catalog.NewService(db, tmdbClient)
 	var subtitleProviders []subtitles.Provider
 	var probeProviders []probe.NamedProber
@@ -809,7 +816,6 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	// live metrics collector — reads NNTP pool + scheduler + disk cache at
 	// query time, via dynamicArticleSrc so a Usenet provider rebuild never
 	// leaves metrics pinned to an already-closed pool/scheduler.
-	blockCache := cache.NewFileCache(rt.BlockCachePath, rt.DiskCacheLimitBytes)
 	metricsColl := &liveMetricsCollector{
 		readAhead:  db.ReadAhead,
 		articleSrc: dynamicArticleSrc,
@@ -1153,6 +1159,13 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 			logger.Error().Err(err).Msg("monitoring: recent URL fetch prune error")
 		} else if deleted > 0 {
 			logger.Info().Int64("deletedRows", deleted).Msg("monitoring: pruned recent URL fetch records")
+		}
+		// grab_history is a display-only audit log that otherwise grows
+		// forever; keep 180 days plus each item's newest few rows.
+		if deleted, err := db.PruneGrabHistory(ctx, 180*24*time.Hour); err != nil {
+			logger.Error().Err(err).Msg("monitoring: grab history prune error")
+		} else if deleted > 0 {
+			logger.Info().Int64("deletedRows", deleted).Msg("monitoring: pruned old grab history")
 		}
 		// Expired login sessions and API tokens previously had no prune path
 		// at all -- PruneExpiredSessions existed but was never wired into any

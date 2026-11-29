@@ -170,6 +170,9 @@ type clientSession struct {
 	reader  *bufio.Reader
 	writer  *bufio.Writer
 	timeout time.Duration
+	// lastBodySize sizes the next BODY's output buffer; consecutive
+	// segments on one connection are nearly always the same size.
+	lastBodySize int
 }
 
 func (s *clientSession) Body(ctx context.Context, messageID string) ([]byte, error) {
@@ -216,7 +219,15 @@ func (s *clientSession) Body(ctx context.Context, messageID string) ([]byte, err
 	if !strings.Contains(text, normalized) {
 		return nil, fmt.Errorf("nntp: BODY response for %s did not echo the requested message-id (got %q) -- connection desynced", normalized, text)
 	}
-	return readMultilineBody(s.reader)
+	hint := defaultBodyCapacity
+	if s.lastBodySize > 0 {
+		hint = s.lastBodySize + s.lastBodySize/16 + 4096
+	}
+	body, err := readMultilineBodySized(s.reader, hint)
+	if err == nil {
+		s.lastBodySize = len(body)
+	}
+	return body, err
 }
 
 func (s *clientSession) Stat(ctx context.Context, messageID string) error {
@@ -304,26 +315,48 @@ func readStatusLine(reader *bufio.Reader) (int, string, error) {
 	return code, strings.TrimSpace(line[3:]), nil
 }
 
+// defaultBodyCapacity is the initial output buffer for a body read with no
+// size history: comfortably above a typical ~768KB yEnc segment, so the
+// common case is a single allocation with no append regrowth.
+const defaultBodyCapacity = 1 << 20
+
 // readMultilineBody reads an NNTP multiline data block, stopping at the
 // terminating "." line and reversing dot-stuffing (a leading ".." on a data
 // line represents a literal "." per RFC 3977 §3.1.1, used so a line of actual
 // article content can never be mistaken for the terminator).
 func readMultilineBody(reader *bufio.Reader) ([]byte, error) {
-	var out []byte
+	return readMultilineBodySized(reader, defaultBodyCapacity)
+}
+
+// readMultilineBodySized is readMultilineBody with an initial output capacity
+// hint. Lines are read with ReadSlice (no per-line string/[]byte copies) and
+// appended straight into one output buffer; this was the process's top
+// allocator. Lines longer than the bufio buffer arrive as several
+// ErrBufferFull fragments -- only the first fragment of a line is checked for
+// the terminator and dot-stuffing. The returned slice is owned by the caller
+// (not pooled): bodies are shared across singleflight waiters.
+func readMultilineBodySized(reader *bufio.Reader, sizeHint int) ([]byte, error) {
+	if sizeHint <= 0 {
+		sizeHint = defaultBodyCapacity
+	}
+	out := make([]byte, 0, sizeHint)
+	lineStart := true
 	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
+		frag, err := reader.ReadSlice('\n')
+		if err != nil && err != bufio.ErrBufferFull {
 			return nil, err
 		}
-		if line == ".\r\n" || line == ".\n" {
-			break
+		if lineStart {
+			if err == nil && (string(frag) == ".\r\n" || string(frag) == ".\n") {
+				return out, nil
+			}
+			if len(frag) >= 2 && frag[0] == '.' && frag[1] == '.' {
+				frag = frag[1:]
+			}
 		}
-		if strings.HasPrefix(line, "..") {
-			line = line[1:]
-		}
-		out = append(out, []byte(line)...)
+		out = append(out, frag...)
+		lineStart = err == nil
 	}
-	return out, nil
 }
 
 func normalizeMessageID(messageID string) string {

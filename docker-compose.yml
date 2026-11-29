@@ -36,7 +36,7 @@ services:
         condition: service_healthy
 
   rclone:
-    image: rclone/rclone:latest
+    image: rclone/rclone:1.75.2
     container_name: drakkar_rclone
     restart: unless-stopped
     init: true
@@ -66,6 +66,20 @@ services:
     image: postgres:16-alpine
     container_name: drakkar_postgres
     restart: unless-stopped
+    # Defaults (128MB shared_buffers, 4MB work_mem) are sized for a tiny box;
+    # the database is several GB and the hot tables (nzb_files, nzb_documents)
+    # should stay cached. Lower these on hosts with less than ~8GB RAM.
+    shm_size: 256m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=8GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
     environment:
       POSTGRES_DB: drakkar
       POSTGRES_USER: drakkar
@@ -95,12 +109,12 @@ services:
       retries: 5
 
   seerr:
-    image: ghcr.io/seerr-team/seerr:latest
+    image: ghcr.io/seerr-team/seerr:v3.5.1
     container_name: drakkar_seerr
     user: 0:0
     init: true
     environment:
-      - LOG_LEVEL=debug
+      - LOG_LEVEL=info
       - TZ=Europe/Amsterdam
     ports:
       - "5055:5055"

@@ -19,6 +19,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/database"
+	"github.com/drakkar-media/drakkar/internal/observability"
 	"github.com/drakkar-media/drakkar/internal/subtitles"
 	"github.com/drakkar-media/drakkar/internal/subtitleutil"
 	"github.com/drakkar-media/drakkar/internal/version"
@@ -120,6 +121,7 @@ func (c *Client) Search(ctx context.Context, input database.SubtitleSearchInput,
 		return nil, err
 	}
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +202,7 @@ func (c *Client) Download(ctx context.Context, rawURL string) (string, []byte, e
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return "", nil, err
 	}
@@ -219,6 +222,7 @@ func (c *Client) Download(ctx context.Context, rawURL string) (string, []byte, e
 		return "", nil, err
 	}
 	downloadResp, err := c.httpClient.Do(downloadReq)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return "", nil, err
 	}
@@ -297,6 +301,7 @@ func (c *Client) login(ctx context.Context) (string, string, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
+	err = observability.RedactURLError(err)
 	if err != nil {
 		return "", "", err
 	}

@@ -65,15 +65,11 @@ func (p PartInfo) DecodedStart() int64 {
 // article body. It reads only the header lines and does not decode the payload,
 // making it cheap to call during preflight checks.
 func ParsePartInfo(body []byte) (PartInfo, bool) {
-	return parsePartInfoLines(splitLines(body))
-}
-
-// parsePartInfoLines is ParsePartInfo for a caller that already has the
-// article split into lines — see verifyExpectedCRCLines for why.
-func parsePartInfoLines(lines [][]byte) (PartInfo, bool) {
 	var info PartInfo
 	var hasBegin, hasPart bool
-	for _, line := range lines {
+	for pos := 0; pos <= len(body); {
+		var line []byte
+		line, pos = nextLine(body, pos)
 		if bytes.HasPrefix(line, []byte("=ybegin ")) {
 			if v, ok := parseKeyValue(line, "size"); ok {
 				info.TotalSize, _ = strconv.ParseInt(v, 10, 64)
