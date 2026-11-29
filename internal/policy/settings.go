@@ -33,10 +33,7 @@ const (
 type Settings struct {
 	QueueDecisionActions map[string]QueueDecisionAction `json:"queueDecisionActions"`
 	IgnoredPatterns      []string                       `json:"ignoredPatterns"`
-	DuplicateNzbBehavior string                         `json:"duplicateNzbBehavior"`
 	FailNzbWithoutVideo  bool                           `json:"failNzbWithoutVideo"`
-	ImportStrategy       string                         `json:"importStrategy"`
-	ManualUploadCategory string                         `json:"manualUploadCategory"`
 	BlocklistTTLDays     int                            `json:"blocklistTtlDays"`
 }
 
@@ -104,11 +101,8 @@ func (s *Service) Update(ctx context.Context, input Settings) (Settings, error) 
 // have no Sonarr/Radarr equivalent.
 func DefaultSettings() Settings {
 	return Settings{
-		DuplicateNzbBehavior: "mark_failed",
-		FailNzbWithoutVideo:  false,
-		ImportStrategy:       "symlink",
-		ManualUploadCategory: "",
-		BlocklistTTLDays:     30,
+		FailNzbWithoutVideo: false,
+		BlocklistTTLDays:    30,
 		QueueDecisionActions: map[string]QueueDecisionAction{
 			// ── Sonarr/Radarr-compatible keys ──────────────────────────────
 			"grabbedSeriesIdMismatch":     QueueActionDoNothing,
@@ -170,16 +164,7 @@ func DefaultSettings() Settings {
 // the default action for a key it doesn't mention.
 func mergeSettings(base, override Settings) Settings {
 	out := base
-	if override.DuplicateNzbBehavior != "" {
-		out.DuplicateNzbBehavior = override.DuplicateNzbBehavior
-	}
-	if override.ImportStrategy != "" {
-		out.ImportStrategy = override.ImportStrategy
-	}
 	out.FailNzbWithoutVideo = override.FailNzbWithoutVideo
-	if override.ManualUploadCategory != "" {
-		out.ManualUploadCategory = override.ManualUploadCategory
-	}
 	if override.BlocklistTTLDays > 0 {
 		out.BlocklistTTLDays = override.BlocklistTTLDays
 	}

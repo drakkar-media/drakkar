@@ -236,3 +236,33 @@ func TestMergeSecretsAppliesExplicitChange(t *testing.T) {
 		t.Fatalf("expected untouched provider secret preserved, got %q", merged.Usenet.Providers[1].Password)
 	}
 }
+
+func TestLoadDropsRetiredMetadataKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	src := `{
+  "database":{"host":"postgres","port":5432,"name":"drakkar","username":"drakkar","password":"secret"},
+  "valkey":{"host":"valkey","port":6379,"password":""},
+  "metadata":{"tmdb":{"apiKey":""},"tvdb":{"apiKey":""},"language":"en-US","cacheTtlHours":24}
+}`
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "cacheTtlHours") || strings.Contains(string(raw), `"language"`) {
+		t.Fatalf("retired metadata keys still present after load:\n%s", raw)
+	}
+}
+
+func TestStripRetiredKeysLeavesCleanFileAlone(t *testing.T) {
+	raw := []byte(`{"metadata":{"tmdb":{"apiKey":"x"}}}`)
+	out, found := stripRetiredKeys(raw)
+	if found || string(out) != string(raw) {
+		t.Fatalf("clean file changed: found=%v out=%s", found, out)
+	}
+}

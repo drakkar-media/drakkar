@@ -145,12 +145,6 @@ func TestActionForReasonMissingConfiguredKey(t *testing.T) {
 
 func TestDefaultSettings(t *testing.T) {
 	s := DefaultSettings()
-	if s.DuplicateNzbBehavior != "mark_failed" {
-		t.Errorf("DuplicateNzbBehavior = %q, want mark_failed", s.DuplicateNzbBehavior)
-	}
-	if s.ImportStrategy != "symlink" {
-		t.Errorf("ImportStrategy = %q, want symlink", s.ImportStrategy)
-	}
 	if s.BlocklistTTLDays != 30 {
 		t.Errorf("BlocklistTTLDays = %d, want 30", s.BlocklistTTLDays)
 	}
@@ -177,12 +171,6 @@ func TestMergeSettings(t *testing.T) {
 	t.Run("empty override preserves base", func(t *testing.T) {
 		base := DefaultSettings()
 		merged := mergeSettings(base, Settings{})
-		if merged.DuplicateNzbBehavior != base.DuplicateNzbBehavior {
-			t.Errorf("DuplicateNzbBehavior changed: %q", merged.DuplicateNzbBehavior)
-		}
-		if merged.ImportStrategy != base.ImportStrategy {
-			t.Errorf("ImportStrategy changed: %q", merged.ImportStrategy)
-		}
 		if merged.BlocklistTTLDays != base.BlocklistTTLDays {
 			t.Errorf("BlocklistTTLDays changed: %d", merged.BlocklistTTLDays)
 		}
@@ -194,22 +182,10 @@ func TestMergeSettings(t *testing.T) {
 	t.Run("non-empty scalar fields override", func(t *testing.T) {
 		base := DefaultSettings()
 		override := Settings{
-			DuplicateNzbBehavior: "keep_both",
-			ImportStrategy:       "hardlink",
-			ManualUploadCategory: "manual",
 			BlocklistTTLDays:     7,
 			FailNzbWithoutVideo:  true,
 		}
 		merged := mergeSettings(base, override)
-		if merged.DuplicateNzbBehavior != "keep_both" {
-			t.Errorf("DuplicateNzbBehavior = %q, want keep_both", merged.DuplicateNzbBehavior)
-		}
-		if merged.ImportStrategy != "hardlink" {
-			t.Errorf("ImportStrategy = %q, want hardlink", merged.ImportStrategy)
-		}
-		if merged.ManualUploadCategory != "manual" {
-			t.Errorf("ManualUploadCategory = %q, want manual", merged.ManualUploadCategory)
-		}
 		if merged.BlocklistTTLDays != 7 {
 			t.Errorf("BlocklistTTLDays = %d, want 7", merged.BlocklistTTLDays)
 		}
@@ -268,9 +244,9 @@ func TestMergeSettings(t *testing.T) {
 
 func TestMergeIsExportedAlias(t *testing.T) {
 	base := DefaultSettings()
-	override := Settings{ImportStrategy: "hardlink"}
-	if got := Merge(base, override); got.ImportStrategy != "hardlink" {
-		t.Errorf("Merge() = %q, want hardlink", got.ImportStrategy)
+	override := Settings{BlocklistTTLDays: 9}
+	if got := Merge(base, override); got.BlocklistTTLDays != 9 {
+		t.Errorf("Merge() BlocklistTTLDays = %d, want 9", got.BlocklistTTLDays)
 	}
 }
 
@@ -341,12 +317,12 @@ func TestServiceUpdateThenSettingsRoundTrips(t *testing.T) {
 	svc := NewService(newFakeStore())
 	ctx := context.Background()
 
-	updated, err := svc.Update(ctx, Settings{ImportStrategy: "hardlink", BlocklistTTLDays: 14})
+	updated, err := svc.Update(ctx, Settings{BlocklistTTLDays: 14, FailNzbWithoutVideo: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.ImportStrategy != "hardlink" {
-		t.Fatalf("Update() ImportStrategy = %q, want hardlink", updated.ImportStrategy)
+	if !updated.FailNzbWithoutVideo {
+		t.Fatal("Update() FailNzbWithoutVideo = false, want true")
 	}
 	if updated.BlocklistTTLDays != 14 {
 		t.Fatalf("Update() BlocklistTTLDays = %d, want 14", updated.BlocklistTTLDays)
@@ -363,20 +339,20 @@ func TestServiceUpdateThenSettingsRoundTrips(t *testing.T) {
 
 func TestServiceUpdateNilReceiverAndNilStoreDoNotPanic(t *testing.T) {
 	var nilSvc *Service
-	got, err := nilSvc.Update(context.Background(), Settings{ImportStrategy: "hardlink"})
+	got, err := nilSvc.Update(context.Background(), Settings{BlocklistTTLDays: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ImportStrategy != "hardlink" {
-		t.Errorf("nil Service.Update() = %+v, want ImportStrategy=hardlink", got)
+	if got.BlocklistTTLDays != 5 {
+		t.Errorf("nil Service.Update() = %+v, want BlocklistTTLDays=5", got)
 	}
 
 	svcNoStore := NewService(nil)
-	got, err = svcNoStore.Update(context.Background(), Settings{ImportStrategy: "hardlink"})
+	got, err = svcNoStore.Update(context.Background(), Settings{BlocklistTTLDays: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ImportStrategy != "hardlink" {
-		t.Errorf("Service with nil store Update() = %+v, want ImportStrategy=hardlink", got)
+	if got.BlocklistTTLDays != 5 {
+		t.Errorf("Service with nil store Update() = %+v, want BlocklistTTLDays=5", got)
 	}
 }

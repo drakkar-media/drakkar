@@ -281,10 +281,8 @@ type UsenetProvider struct {
 // MetadataConfig holds the TMDB/TVDB API credentials and metadata lookup
 // settings used to enrich library items with titles, artwork, and air dates.
 type MetadataConfig struct {
-	TMDB          APIKeyConfig `json:"tmdb"`
-	TVDB          APIKeyConfig `json:"tvdb"`
-	Language      string       `json:"language"`
-	CacheTTLHours int          `json:"cacheTtlHours"`
+	TMDB APIKeyConfig `json:"tmdb"`
+	TVDB APIKeyConfig `json:"tvdb"`
 }
 
 // LibraryConfig holds the default quality profiles applied to newly added
@@ -405,7 +403,8 @@ func load(path string, persistMigrations bool) (Settings, error) {
 	// Unknown keys are logged, not fatal: a settings file written by a newer
 	// version (after a rollback, or restored from a newer backup) used to make
 	// startup fail outright. The keys are dropped on the next save.
-	strict := json.NewDecoder(bytes.NewReader(raw))
+	cleaned, hadRetiredKeys := stripRetiredKeys(raw)
+	strict := json.NewDecoder(bytes.NewReader(cleaned))
 	strict.DisallowUnknownFields()
 	if err := strict.Decode(new(Settings)); err != nil && strings.Contains(err.Error(), "unknown field") {
 		slog.Warn("settings: ignoring unknown keys written by a different Drakkar version", "path", path, "detail", err.Error())
@@ -416,12 +415,52 @@ func load(path string, persistMigrations bool) (Settings, error) {
 	if err := validate(cfg); err != nil {
 		return Settings{}, err
 	}
-	if hadLegacySABSettings && persistMigrations {
+	if (hadLegacySABSettings || hadRetiredKeys) && persistMigrations {
 		if err := Save(path, cfg); err != nil {
-			return Settings{}, fmt.Errorf("remove deprecated sabnzbd settings: %w", err)
+			return Settings{}, fmt.Errorf("remove deprecated settings: %w", err)
 		}
 	}
 	return cfg, nil
+}
+
+// retiredKeys are settings earlier versions wrote but nothing ever read.
+// They are dropped silently (and the file rewritten) instead of being
+// reported as unknown keys from a different version.
+var retiredKeys = map[string][]string{
+	"metadata": {"language", "cacheTtlHours"},
+}
+
+func stripRetiredKeys(raw []byte) ([]byte, bool) {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(raw, &doc) != nil {
+		return raw, false
+	}
+	found := false
+	for section, keys := range retiredKeys {
+		var obj map[string]json.RawMessage
+		if doc[section] == nil || json.Unmarshal(doc[section], &obj) != nil {
+			continue
+		}
+		changed := false
+		for _, k := range keys {
+			if _, ok := obj[k]; ok {
+				delete(obj, k)
+				changed = true
+			}
+		}
+		if changed {
+			found = true
+			doc[section], _ = json.Marshal(obj)
+		}
+	}
+	if !found {
+		return raw, false
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return raw, false
+	}
+	return out, true
 }
 
 // LoadOrCreate loads settings from path. If the file does not exist a minimal

@@ -125,6 +125,9 @@
   let qualityDefsSaving: Set<number> = new Set();
   let qualitySubTab: 'profiles' | 'definitions' = 'profiles';
   let policySettings: PolicySettings | null = null;
+  // Last policy state the server returned; background reloads only replace
+  // policySettings while it still matches, so unsaved edits survive.
+  let policyBaseline = '';
   let privacyStatus: PrivacyStatus | null = null;
   let privacyTestResult: { ok: boolean; error?: string } | null = null;
   let wireguardImportOpen = false;
@@ -738,8 +741,6 @@
   // ── Select-trigger label maps (shadcn Select has no built-in "show selected
   // option" behaviour like a native <select>, so the trigger label is looked
   // up here) ──────────────────────────────────────────────────────────────
-  const duplicateNzbBehaviorLabels: Record<string, string> = { mark_failed: 'Mark Failed', ignore_existing: 'Ignore Existing', download_again_with_suffix: 'Download Again (with suffix)', replace_existing: 'Replace Existing' };
-  const importStrategyLabels: Record<string, string> = { symlink: 'Symlink', strm: 'STRM', copy: 'Copy' };
   const blockEditorKeyTypeLabels: Record<string, string> = { external_url: 'External URL', release_signature: 'Release Signature', raw: 'Raw Key' };
   const rfTypeLabels: Record<string, string> = { release_group: 'Release Group', title_pattern: 'Title Pattern', regex: 'Regex', missing_release_group: 'Missing Release Group' };
   const rfMediaTypeLabels: Record<string, string> = { both: 'Both', movie: 'Movie only', tv: 'TV only' };
@@ -782,8 +783,13 @@
       ]);
       status = s;
       profiles = pr.profiles;
-      qualityDefs = qdRes.definitions ?? [];
-      policySettings = pol;
+      // Keep rows the user is editing; refresh the rest.
+      const editing = new Map(qualityDefs.filter((d) => qualityDefsDirty.has(d.id)).map((d) => [d.id, d]));
+      qualityDefs = (qdRes.definitions ?? []).map((d) => editing.get(d.id) ?? d);
+      if (!policySettings || JSON.stringify(policySettings) === policyBaseline) {
+        policySettings = pol;
+      }
+      policyBaseline = JSON.stringify(pol);
       // loadAll() re-runs on every SSE message and 30s poll tick, not just on
       // an explicit refresh click. Overwriting `draft` unconditionally here
       // used to silently discard whatever the user was mid-editing in the
@@ -968,6 +974,7 @@
     try {
       const r = await api.clearBlocklistByReason(reason);
       toastSuccess(`Cleared ${r.cleared} ${reason} entr${r.cleared === 1 ? 'y' : 'ies'}`);
+      if (blockReasonFilter === reason) blockReasonFilter = 'all';
       blPage = 1;
       await loadBlocklist();
     } catch (e) {
@@ -1093,6 +1100,7 @@
     setBusy('save-policies', true);
     try {
       policySettings = await api.savePolicies(policySettings);
+      policyBaseline = JSON.stringify(policySettings);
       toastSuccess('Queue policy saved');
     } catch (e) {
       toastError(e instanceof Error ? e.message : String(e));
@@ -1102,7 +1110,7 @@
   }
 
   onMount(() => {
-    activeTab = readTabFromURL();
+    setActiveTab(readTabFromURL());
     void loadAll();
     void loadTaskSchedules();
     void loadCustomFormats();
@@ -1300,7 +1308,7 @@
         </div>
 
         <div class="grid-2 integration-pair">
-          <Panel title="Metadata" subtitle="TMDB and TVDB API keys, language and cache settings.">
+          <Panel title="Metadata" subtitle="TMDB and TVDB API keys for titles, artwork and air dates.">
             <div class="form-grid">
               <label class="form-field">
                 <span>TMDB API Key</span>
@@ -1309,14 +1317,6 @@
               <label class="form-field">
                 <span>TVDB API Key</span>
                 <input type="password" bind:value={draft.metadata.tvdb.apiKey} placeholder="••••••••" autocomplete="off" />
-              </label>
-              <label class="form-field">
-                <span>Language</span>
-                <input type="text" bind:value={draft.metadata.language} placeholder="en-US" />
-              </label>
-              <label class="form-field">
-                <span>Cache TTL (hours)</span>
-                <input type="number" bind:value={draft.metadata.cacheTtlHours} min="0" />
               </label>
             </div>
           </Panel>
@@ -1823,42 +1823,15 @@
       {/if}
 
       {#if policySettings}
-        <Panel title="Queue Behavior" subtitle="How Drakkar handles duplicates, video validation and import method.">
+        <Panel title="Queue Behavior" subtitle="Video validation and how long blocklisted releases stay blocked.">
           <div class="form-grid">
-            <label class="form-field">
-              <span>Duplicate NZB Behavior</span>
-              <Select.Root type="single" bind:value={policySettings.duplicateNzbBehavior}>
-                <Select.Trigger class="w-full">{duplicateNzbBehaviorLabels[policySettings.duplicateNzbBehavior] ?? policySettings.duplicateNzbBehavior}</Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="mark_failed">Mark Failed</Select.Item>
-                  <Select.Item value="ignore_existing">Ignore Existing</Select.Item>
-                  <Select.Item value="download_again_with_suffix">Download Again (with suffix)</Select.Item>
-                  <Select.Item value="replace_existing">Replace Existing</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </label>
-            <label class="form-field">
-              <span>Import Strategy</span>
-              <Select.Root type="single" bind:value={policySettings.importStrategy}>
-                <Select.Trigger class="w-full">{importStrategyLabels[policySettings.importStrategy] ?? policySettings.importStrategy}</Select.Trigger>
-                <Select.Content>
-                  <Select.Item value="symlink">Symlink</Select.Item>
-                  <Select.Item value="strm">STRM</Select.Item>
-                  <Select.Item value="copy">Copy</Select.Item>
-                </Select.Content>
-              </Select.Root>
-            </label>
-            <label class="form-field">
-              <span>Manual Upload Category</span>
-              <input type="text" bind:value={policySettings.manualUploadCategory} placeholder="e.g. manual" />
-            </label>
             <label class="form-field form-field--toggle" style="align-items:center;flex-direction:row;gap:12px">
               <span>Fail NZBs Without Video</span>
               <input type="checkbox" bind:checked={policySettings.failNzbWithoutVideo} />
             </label>
             <label class="form-field">
               <span>Blocklist Expiry (days)</span>
-              <input type="number" min="0" bind:value={policySettings.blocklistTtlDays} placeholder="0 = never expire" />
+              <input type="number" min="1" bind:value={policySettings.blocklistTtlDays} placeholder="30" />
             </label>
           </div>
           <div class="actions-row">
@@ -2082,9 +2055,13 @@
               on:input={debouncedBlocklistSearch} />
           </div>
           {#if blockReasonFilter !== 'all'}
-            <button class="bl-filter-active" on:click={() => { blockReasonFilter = 'all'; blPage = 1; void loadBlocklist(); }}>
-              {blockReasonFilter} <X size={11} />
+            <button class="bl-filter-active" title={blockReasonFilter} aria-label="Remove reason filter" on:click={() => { blockReasonFilter = 'all'; blPage = 1; void loadBlocklist(); }}>
+              <span class="bl-reason-text">{blockReasonFilter}</span> <X size={11} />
             </button>
+            <Button kind="ghost" on:click={() => clearBlocklistByReason(blockReasonFilter)} disabled={isBusy(`clear-blocklist-reason-${blockReasonFilter}`)}>
+              <Trash2 size={14} />
+              Clear all with this reason{blStats?.byReason?.[blockReasonFilter] ? ` (${blStats.byReason[blockReasonFilter]})` : ''}
+            </Button>
           {/if}
           <div class="bl-stats-text mono">
             {blTotal} entr{blTotal === 1 ? 'y' : 'ies'}
@@ -2113,26 +2090,18 @@
             <Table.Root class="bl-table">
               <Table.Header>
                 <Table.Row>
-                  <Table.Head class="sortable" role="button" tabindex={0} aria-sort={blocklistAriaSort('reason')}
-                    onclick={() => sortBlocklistBy('reason', 'asc')}
-                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBlocklistBy('reason', 'asc'); } }}>
-                    Reason {blockSortCol === 'reason' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}
+                  <Table.Head class="sortable" aria-sort={blocklistAriaSort('reason')}>
+                    <button type="button" class="bl-sort-btn" on:click={() => sortBlocklistBy('reason', 'asc')}>Reason {blockSortCol === 'reason' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}</button>
                   </Table.Head>
-                  <Table.Head class="sortable" role="button" tabindex={0} aria-sort={blocklistAriaSort('key')}
-                    onclick={() => sortBlocklistBy('key', 'asc')}
-                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBlocklistBy('key', 'asc'); } }}>
-                    Runtime Key {blockSortCol === 'key' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}
+                  <Table.Head class="sortable" aria-sort={blocklistAriaSort('key')}>
+                    <button type="button" class="bl-sort-btn" on:click={() => sortBlocklistBy('key', 'asc')}>Runtime Key {blockSortCol === 'key' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}</button>
                   </Table.Head>
                   <Table.Head>Matched Release</Table.Head>
-                  <Table.Head class="sortable" role="button" tabindex={0} aria-sort={blocklistAriaSort('createdAt')}
-                    onclick={() => sortBlocklistBy('createdAt', 'desc')}
-                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBlocklistBy('createdAt', 'desc'); } }}>
-                    Added {blockSortCol === 'createdAt' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}
+                  <Table.Head class="sortable" aria-sort={blocklistAriaSort('createdAt')}>
+                    <button type="button" class="bl-sort-btn" on:click={() => sortBlocklistBy('createdAt', 'desc')}>Added {blockSortCol === 'createdAt' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}</button>
                   </Table.Head>
-                  <Table.Head class="sortable" role="button" tabindex={0} aria-sort={blocklistAriaSort('expires')}
-                    onclick={() => sortBlocklistBy('expires', 'asc')}
-                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBlocklistBy('expires', 'asc'); } }}>
-                    Expires {blockSortCol === 'expires' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}
+                  <Table.Head class="sortable" aria-sort={blocklistAriaSort('expires')}>
+                    <button type="button" class="bl-sort-btn" on:click={() => sortBlocklistBy('expires', 'asc')}>Expires {blockSortCol === 'expires' ? (blockSortDir === 'asc' ? '↑' : '↓') : ''}</button>
                   </Table.Head>
                   <Table.Head></Table.Head>
                 </Table.Row>
@@ -2141,7 +2110,7 @@
                 {#each filteredBlocklist as item (item.id)}
                   <Table.Row>
                     <Table.Cell>
-                      <span class="reason-badge reason-{item.reason.split('_')[0]}">{item.reason}</span>
+                      <span class="reason-badge reason-{item.reason.split('_')[0]} bl-reason-text" title={item.reason}>{item.reason}</span>
                     </Table.Cell>
                     <Table.Cell class="bl-key-cell">
                       <div class="bl-key-top">
@@ -2173,14 +2142,11 @@
                     <Table.Cell class="muted mono">{item.expiresAt ? new Date(item.expiresAt).toLocaleDateString('en-GB') : 'Never'}</Table.Cell>
                     <Table.Cell class="bl-action">
                       <div class="bl-row-actions">
-                        <button class="icon-btn" type="button" on:click={() => clearBlocklistByReason(item.reason)} disabled={isBusy(`clear-blocklist-reason-${item.reason}`)} title="Clear all with this reason">
-                          <Trash2 size={13} />
-                        </button>
-                        <button class="icon-btn" type="button" on:click={() => startEditBlocklist(item)} title="Edit entry">
+                        <button class="icon-btn" type="button" on:click={() => startEditBlocklist(item)} title="Edit entry" aria-label="Edit entry">
                           <Pencil size={13} />
                         </button>
-                        <button class="clear-btn" on:click={() => clearBlocklist(item.id)} disabled={isBusy(`clear-blocklist-${item.id}`)} title="Clear this entry">
-                        <X size={13} />
+                        <button class="clear-btn" on:click={() => clearBlocklist(item.id)} disabled={isBusy(`clear-blocklist-${item.id}`)} title="Clear this entry" aria-label="Clear this entry">
+                          <X size={13} />
                         </button>
                       </div>
                     </Table.Cell>
@@ -2514,7 +2480,7 @@
                   rows="4"
                   placeholder="e.g. \.FRENCH\.\n\.GERMAN\.\nHardcoded"
                   value={(selectedProfile.excludePatterns ?? []).join('\n')}
-                  on:input={(e) => { selectedProfile = { ...selectedProfile!, excludePatterns: (e.currentTarget as HTMLTextAreaElement).value.split('\n').map(s => s.trim()).filter(Boolean) }; }}
+                  on:change={(e) => { selectedProfile = { ...selectedProfile!, excludePatterns: (e.currentTarget as HTMLTextAreaElement).value.split('\n').map(s => s.trim()).filter(Boolean) }; }}
                 ></textarea>
               </div>
 
@@ -2808,7 +2774,7 @@
                 <label class="field-label" for="sp-languages">Languages <span class="field-hint">(comma-separated ISO codes, e.g. nl, en)</span></label>
                 <input id="sp-languages" type="text"
                   value={editingSubtitleProfile.languages.join(', ')}
-                  on:input={(e) => { editingSubtitleProfile = { ...editingSubtitleProfile!, languages: (e.currentTarget as HTMLInputElement).value.split(',').map(l => l.trim()).filter(Boolean) }; }}
+                  on:change={(e) => { editingSubtitleProfile = { ...editingSubtitleProfile!, languages: (e.currentTarget as HTMLInputElement).value.split(',').map(l => l.trim()).filter(Boolean) }; }}
                   placeholder="nl, en" />
               </div>
               <label class="flag-row">
@@ -3513,9 +3479,9 @@
     gap: 8px;
     cursor: pointer;
     font-size: 13px;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
-  .toggle-label input[type="checkbox"] { accent-color: hsl(var(--primary)); width: 15px; height: 15px; cursor: pointer; }
+  .toggle-label input[type="checkbox"] { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
 
   /* provider edit cards */
   .provider-forms { display: grid; gap: 16px; }
@@ -3550,7 +3516,7 @@
     border-radius: 8px;
     border: 1px solid hsl(0 0% 100% / 0.08);
     background: transparent;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     cursor: pointer;
     transition: background 0.1s, color 0.1s;
   }
@@ -3566,20 +3532,20 @@
     border-radius: 10px;
     border: 1px dashed hsl(0 0% 100% / 0.15);
     background: transparent;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 13px;
     cursor: pointer;
     width: 100%;
     justify-content: center;
     transition: border-color 0.15s, color 0.15s;
   }
-  .add-btn:hover { border-color: hsl(var(--primary) / 0.5); color: hsl(var(--primary)); }
+  .add-btn:hover { border-color: color-mix(in oklch, var(--primary) 50%, transparent); color: var(--primary); }
 
   /* shared */
   .kv-list { display: grid; gap: 12px; }
   .kv-list div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid hsl(0 0% 100% / 0.04); }
   .kv-list div:last-child { border-bottom: none; }
-  .kv-list span { color: hsl(var(--muted-foreground)); font-size: 13px; }
+  .kv-list span { color: var(--muted-foreground); font-size: 13px; }
   .kv-list strong { font-size: 13px; }
 
   .int-list { display: grid; gap: 10px; }
@@ -3595,7 +3561,7 @@
   }
   .int-row.nested { margin-left: 12px; }
   .int-info strong { display: block; font-size: 13px; }
-  .int-info span   { display: block; margin-top: 3px; color: hsl(var(--muted-foreground)); font-size: 12px; overflow-wrap: anywhere; }
+  .int-info span   { display: block; margin-top: 3px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
 
   /* blocklist */
   .bl-editor {
@@ -3617,7 +3583,7 @@
 
   .bl-editor-head p {
     margin: 4px 0 0;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 12px;
   }
 
@@ -3647,7 +3613,7 @@
 
   .bl-stat-chip.warn .bl-stat-num { color: hsl(47 100% 77%); }
   .bl-stat-num { font-weight: 700; }
-  .bl-stat-lbl { color: hsl(var(--muted-foreground)); }
+  .bl-stat-lbl { color: var(--muted-foreground); }
 
   .bl-reason-chip {
     display: flex;
@@ -3665,13 +3631,13 @@
   .bl-reason-chip:hover { background: hsl(0 0% 100% / 0.08); }
 
   .bl-reason-chip.active {
-    border-color: hsl(var(--primary) / 0.5);
-    background: hsl(var(--primary) / 0.08);
+    border-color: color-mix(in oklch, var(--primary) 50%, transparent);
+    background: color-mix(in oklch, var(--primary) 8%, transparent);
   }
 
   .bl-reason-count {
     font-weight: 700;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
   }
 
   .bl-pagination {
@@ -3682,19 +3648,19 @@
     padding: 14px 0 4px;
   }
 
-  .bl-stats-text { color: hsl(var(--muted-foreground)); font-size: 12px; white-space: nowrap; }
+  .bl-stats-text { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
 
   .bl-show-more {
     padding: 4px 10px;
     border-radius: 12px;
     border: 1px dashed hsl(0 0% 100% / 0.15);
     background: none;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 12px;
     cursor: pointer;
     white-space: nowrap;
   }
-  .bl-show-more:hover { color: hsl(var(--foreground)); border-color: hsl(0 0% 100% / 0.3); }
+  .bl-show-more:hover { color: var(--foreground); border-color: hsl(0 0% 100% / 0.3); }
 
   .bl-filter-active {
     display: flex;
@@ -3703,15 +3669,15 @@
     height: 32px;
     padding: 0 10px;
     border-radius: 10px;
-    border: 1px solid hsl(var(--primary) / 0.4);
-    background: hsl(var(--primary) / 0.1);
-    color: hsl(var(--primary));
+    border: 1px solid color-mix(in oklch, var(--primary) 40%, transparent);
+    background: color-mix(in oklch, var(--primary) 10%, transparent);
+    color: var(--primary);
     font-size: 12px;
     font-family: 'JetBrains Mono', monospace;
     cursor: pointer;
   }
 
-  .bl-filter-active:hover { background: hsl(var(--primary) / 0.15); }
+  .bl-filter-active:hover { background: color-mix(in oklch, var(--primary) 15%, transparent); }
 
   .bl-toolbar {
     display: flex;
@@ -3732,7 +3698,7 @@
     border: 1px solid hsl(0 0% 100% / 0.08);
     border-radius: 12px;
     background: hsl(0 0% 100% / 0.04);
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
 
   .bl-search input {
@@ -3740,7 +3706,7 @@
     background: transparent;
     border: none;
     outline: none;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     font-size: 13px;
   }
 
@@ -3750,7 +3716,7 @@
     border: 1px solid hsl(0 0% 100% / 0.08);
     border-radius: 12px;
     background: hsl(0 0% 100% / 0.04);
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     font-size: 13px;
     cursor: pointer;
   }
@@ -3770,8 +3736,10 @@
     letter-spacing: 0.12em;
   }
 
-  :global(.bl-table th.sortable) { cursor: pointer; user-select: none; }
-  :global(.bl-table th.sortable:hover) { color: hsl(var(--foreground)); }
+  .bl-sort-btn { all: unset; cursor: pointer; user-select: none; border-radius: 4px; }
+  .bl-sort-btn:hover { color: var(--foreground); }
+  .bl-sort-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .bl-reason-text { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 
   :global(.bl-table td) {
     font-size: 13px;
@@ -3791,7 +3759,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 11px;
     cursor: default;
   }
@@ -3810,7 +3778,7 @@
     border-radius: 8px;
     border: 1px solid hsl(0 0% 100% / 0.08);
     background: transparent;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     cursor: pointer;
   }
   .clear-btn:hover { background: hsl(0 72% 51% / 0.15); color: hsl(0 96% 82%); border-color: hsl(0 72% 51% / 0.3); }
@@ -3818,7 +3786,7 @@
   .reason-badge.neutral {
     border: 1px solid hsl(0 0% 100% / 0.08);
     background: hsl(0 0% 100% / 0.04);
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
 
   .reason-badge {
@@ -3828,7 +3796,7 @@
     font-size: 11px;
     font-family: 'JetBrains Mono', monospace;
     background: hsl(0 0% 100% / 0.06);
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
   }
   .reason-badge.reason-manual   { background: hsl(271 75% 65% / 0.15); color: hsl(271 75% 82%); }
   .reason-badge.reason-missing  { background: hsl(0 72% 51% / 0.15);  color: hsl(0 96% 82%); }
@@ -3838,7 +3806,7 @@
   .queue-rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
   @media (max-width: 900px) { .queue-rules { grid-template-columns: 1fr; } }
   .rule-row { display: grid; gap: 6px; }
-  .rule-label { color: hsl(var(--muted-foreground)); font-size: 13px; }
+  .rule-label { color: var(--muted-foreground); font-size: 13px; }
   .pattern-box {
     width: 100%;
     min-height: 160px; resize: vertical;
@@ -3859,7 +3827,7 @@
   .sab-copy-input { cursor: text; }
   .sab-path-note {
     margin: 10px 0 0;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     font-size: 12px;
     line-height: 1.55;
   }
@@ -3878,23 +3846,23 @@
     gap: 7px;
     font-size: 13px;
     font-weight: 600;
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     margin-bottom: 8px;
   }
   .webhook-setup__desc {
     font-size: 12px;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     margin: 0 0 10px;
     line-height: 1.55;
   }
   .webhook-setup__steps {
     font-size: 12px;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     margin: 0 0 12px;
     padding-left: 18px;
     line-height: 1.8;
   }
-  .webhook-setup__steps strong { color: hsl(var(--foreground)); }
+  .webhook-setup__steps strong { color: var(--foreground); }
   .webhook-setup__steps code {
     font-family: 'JetBrains Mono', monospace;
     font-size: 11px;
@@ -3915,7 +3883,7 @@
     border-radius: 8px;
     border: 1px solid hsl(0 0% 100% / 0.12);
     background: hsl(0 0% 100% / 0.05);
-    color: hsl(var(--foreground));
+    color: var(--foreground);
     user-select: all;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3932,11 +3900,11 @@
     border-radius: 8px;
     border: 1px solid hsl(0 0% 100% / 0.12);
     background: hsl(0 0% 100% / 0.06);
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
-  .copy-btn:hover { background: hsl(0 0% 100% / 0.1); color: hsl(var(--foreground)); }
+  .copy-btn:hover { background: hsl(0 0% 100% / 0.1); color: var(--foreground); }
 
   .webhook-token-section {
     margin-top: 14px;
@@ -3949,7 +3917,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     margin-bottom: 8px;
   }
 
@@ -3975,7 +3943,7 @@
 
   /* maintenance */
   .maint-list { display: grid; gap: 10px; margin-bottom: 14px; }
-  .maint-note { font-size: 13px; color: hsl(var(--muted-foreground)); margin: 8px 0 0; line-height: 1.5; }
+  .maint-note { font-size: 13px; color: var(--muted-foreground); margin: 8px 0 0; line-height: 1.5; }
   .result-box {
     margin-top: 14px;
     padding: 12px 14px;
@@ -3985,7 +3953,7 @@
   }
   .result-box strong { display: block; margin-bottom: 8px; font-size: 13px; }
   .result-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-  .result-grid span { color: hsl(var(--muted-foreground)); font-size: 12px; }
+  .result-grid span { color: var(--muted-foreground); font-size: 12px; }
 
   /* profiles */
   .profile-list { display: grid; gap: 10px; }
@@ -3996,11 +3964,11 @@
     background: hsl(0 0% 100% / 0.03);
   }
   .profile-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 8px; }
-  .profile-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 11px; color: hsl(var(--muted-foreground)); }
+  .profile-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 11px; color: var(--muted-foreground); }
 
   /* actions */
   .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
-  .action-link { font-size: 13px; font-weight: 600; color: hsl(var(--primary)); text-decoration: none; }
+  .action-link { font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; }
   .action-link:hover { text-decoration: underline; }
 
   /* redirect panels */
@@ -4017,8 +3985,8 @@
 
   /* utils */
   .mono { font-family: 'JetBrains Mono', monospace; }
-  .muted { color: hsl(var(--muted-foreground)); }
-  .empty { color: hsl(var(--muted-foreground)); padding: 12px 0; }
+  .muted { color: var(--muted-foreground); }
+  .empty { color: var(--muted-foreground); padding: 12px 0; }
 
   /* root folders */
   .root-folders { display: grid; gap: 10px; }
@@ -4032,7 +4000,7 @@
     border: 1px solid hsl(0 0% 100% / 0.06);
     background: hsl(0 0% 100% / 0.03);
   }
-  .root-path { font-size: 12px; color: hsl(var(--foreground)); }
+  .root-path { font-size: 12px; color: var(--foreground); }
 
   /* hardlink/symlink box */
   .hardlink-box {
@@ -4040,18 +4008,18 @@
     gap: 14px;
     padding: 14px;
     border-radius: 14px;
-    border: 1px solid hsl(var(--primary) / 0.2);
-    background: hsl(var(--primary) / 0.06);
+    border: 1px solid color-mix(in oklch, var(--primary) 20%, transparent);
+    background: color-mix(in oklch, var(--primary) 6%, transparent);
   }
   .hardlink-icon { font-size: 1.8rem; flex-shrink: 0; }
   .hardlink-box strong { display: block; font-size: 14px; margin-bottom: 6px; }
-  .hardlink-box p { margin: 0 0 8px; font-size: 13px; color: hsl(var(--muted-foreground)); line-height: 1.6; }
-  .hardlink-box em { color: hsl(var(--primary)); font-style: normal; font-weight: 600; }
+  .hardlink-box p { margin: 0 0 8px; font-size: 13px; color: var(--muted-foreground); line-height: 1.6; }
+  .hardlink-box em { color: var(--primary); font-style: normal; font-weight: 600; }
 
   /* naming patterns */
   .naming-section { display: grid; gap: 10px; }
   .naming-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .naming-label { font-size: 12px; color: hsl(var(--muted-foreground)); min-width: 120px; flex-shrink: 0; }
+  .naming-label { font-size: 12px; color: var(--muted-foreground); min-width: 120px; flex-shrink: 0; }
   .naming-token {
     padding: 3px 8px;
     border-radius: 7px;
@@ -4059,11 +4027,11 @@
     background: hsl(0 0% 100% / 0.05);
     font-size: 12px;
     font-family: 'JetBrains Mono', monospace;
-    color: hsl(var(--primary));
+    color: var(--primary);
   }
   .naming-example {
     font-size: 12px;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     padding-left: 130px;
   }
 
@@ -4104,76 +4072,76 @@
     display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px;
     height: 40px; padding: 0 14px;
     border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 14px;
-    background: hsl(0 0% 100% / 0.04); color: hsl(var(--muted-foreground));
+    background: hsl(0 0% 100% / 0.04); color: var(--muted-foreground);
   }
   .log-search-input {
     flex: 1; background: transparent; border: none; outline: none;
-    color: hsl(var(--foreground)); font-size: 13px;
+    color: var(--foreground); font-size: 13px;
   }
-  .log-search-input::placeholder { color: hsl(var(--muted-foreground)); }
+  .log-search-input::placeholder { color: var(--muted-foreground); }
   .log-download-link { display: contents; }
   .log-error { margin-bottom: 10px; padding: 10px 14px; border-radius: 12px; background: hsl(0 72% 51% / 0.15); color: hsl(0 96% 82%); font-size: 13px; }
   .pager-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; }
-  .pager-total { font-size: 13px; color: hsl(var(--muted-foreground)); }
-  .log-table-wrap { overflow-x: auto; border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 18px; background: hsl(var(--background) / 0.6); }
+  .pager-total { font-size: 13px; color: var(--muted-foreground); }
+  .log-table-wrap { overflow-x: auto; border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 18px; background: color-mix(in oklch, var(--background) 60%, transparent); }
   :global(.log-table-wrap th) { white-space: nowrap; }
   :global(.log-table-wrap td) { vertical-align: top; font-size: 13px; }
   :global(.log-col-time) { width: 140px; } :global(.log-col-level) { width: 72px; } :global(.log-col-service) { width: 160px; } :global(.log-col-message) { min-width: 200px; }
-  .log-empty { padding: 32px; text-align: center; color: hsl(var(--muted-foreground)); }
+  .log-empty { padding: 32px; text-align: center; color: var(--muted-foreground); }
   :global(.log-row-error td) { background: hsl(0 72% 51% / 0.06); }
   :global(.log-row-warn td) { background: hsl(38 96% 55% / 0.06); }
   .log-badge { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 10px; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: 0.06em; }
   .log-badge-error   { background: hsl(0 72% 51% / 0.2);   color: hsl(0 96% 82%); }
   .log-badge-warn    { background: hsl(38 96% 55% / 0.2);  color: hsl(38 100% 72%); }
   .log-badge-info    { background: hsl(171 82% 55% / 0.15); color: hsl(171 82% 72%); }
-  .log-badge-debug   { background: hsl(var(--muted-foreground) / 0.15); color: hsl(var(--muted-foreground)); }
-  .log-badge-default { background: hsl(var(--muted-foreground) / 0.15); color: hsl(var(--muted-foreground)); }
+  .log-badge-debug   { background: color-mix(in oklch, var(--muted-foreground) 15%, transparent); color: var(--muted-foreground); }
+  .log-badge-default { background: color-mix(in oklch, var(--muted-foreground) 15%, transparent); color: var(--muted-foreground); }
 
   /* ── Tasks tab ─────────────────────────────────────────────── */
   .task-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .task-summary-card { padding: 14px 16px; border: 1px solid hsl(0 0% 100% / 0.06); border-radius: 18px; background: hsl(0 0% 100% / 0.03); }
   .task-summary-value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
-  .task-summary-label { margin-top: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+  .task-summary-label { margin-top: 6px; color: var(--muted-foreground); font-size: 12px; }
   .task-table-wrap { overflow-x: auto; }
   :global(.task-table-wrap td) { vertical-align: top; }
   :global(.task-table-wrap th) { font-size: 11px; text-transform: uppercase; letter-spacing: 0.18em; }
   :global(.task-group-row) { cursor: pointer; user-select: none; }
-  :global(.task-group-row td) { padding-top: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: hsl(var(--primary)); }
+  :global(.task-group-row td) { padding-top: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--primary); }
   .task-group-toggle { display: inline-flex; align-items: center; gap: 6px; }
-  .task-group-count { font-weight: 500; color: hsl(var(--muted-foreground)); letter-spacing: normal; text-transform: none; }
+  .task-group-count { font-weight: 500; color: var(--muted-foreground); letter-spacing: normal; text-transform: none; }
   .task-row-title { font-weight: 600; }
-  .task-row-sub { margin-top: 4px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+  .task-row-sub { margin-top: 4px; color: var(--muted-foreground); font-size: 12px; }
   .task-result { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
   .task-result.ok { color: hsl(141 80% 68%); }
   .task-result.fail { color: hsl(0 96% 82%); }
-  .time-cell { display: inline-flex; align-items: center; gap: 6px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+  .time-cell { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 12px; }
   .time-cell.dim { opacity: 0.4; }
   @media (max-width: 900px) { .task-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .ordered-list { display: grid; gap: 6px; }
   .ordered-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); }
-  .rank { min-width: 22px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: hsl(var(--primary)); }
+  .rank { min-width: 22px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--primary); }
   .ordered-value { flex: 1; font-size: 13px; font-family: 'JetBrains Mono', monospace; }
-  .rank-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid hsl(0 0% 100% / 0.06); background: transparent; color: hsl(var(--muted-foreground)); cursor: pointer; font-size: 12px; }
-  .rank-btn:hover { background: hsl(0 0% 100% / 0.08); color: hsl(var(--foreground)); }
+  .rank-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid hsl(0 0% 100% / 0.06); background: transparent; color: var(--muted-foreground); cursor: pointer; font-size: 12px; }
+  .rank-btn:hover { background: hsl(0 0% 100% / 0.08); color: var(--foreground); }
   .rank-btn:disabled { opacity: 0.3; cursor: default; }
   .rank-btn.remove:hover { background: hsl(0 72% 51% / 0.15); color: hsl(0 96% 82%); }
   .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chip { padding: 5px 12px; border-radius: 10px; border: 1px solid hsl(0 0% 100% / 0.08); background: hsl(0 0% 100% / 0.04); color: hsl(var(--muted-foreground)); font-size: 12px; font-family: 'JetBrains Mono', monospace; cursor: pointer; transition: all 0.12s; }
+  .chip { padding: 5px 12px; border-radius: 10px; border: 1px solid hsl(0 0% 100% / 0.08); background: hsl(0 0% 100% / 0.04); color: var(--muted-foreground); font-size: 12px; font-family: 'JetBrains Mono', monospace; cursor: pointer; transition: all 0.12s; }
   .chip.on { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
   .chip.add { border-style: dashed; font-size: 11px; }
-  .chip.add:hover, .chip:not(.on):hover { background: hsl(0 0% 100% / 0.08); color: hsl(var(--foreground)); }
+  .chip.add:hover, .chip:not(.on):hover { background: hsl(0 0% 100% / 0.08); color: var(--foreground); }
   .flags-grid { display: grid; gap: 10px; }
   .flag-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); cursor: pointer; }
-  .flag-row input[type=checkbox] { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; accent-color: hsl(var(--primary)); cursor: pointer; }
+  .flag-row input[type=checkbox] { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; accent-color: var(--primary); cursor: pointer; }
   .flag-row strong { display: block; font-size: 13px; margin-bottom: 2px; }
-  .flag-row span { display: block; font-size: 12px; color: hsl(var(--muted-foreground)); }
+  .flag-row span { display: block; font-size: 12px; color: var(--muted-foreground); }
   .wg-summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .wg-summary-grid > div { padding: 10px 14px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); min-width: 0; }
-  .wg-summary-grid > div strong { display: block; font-size: 11px; margin-bottom: 4px; color: hsl(var(--muted-foreground)); text-transform: uppercase; letter-spacing: 0.04em; }
+  .wg-summary-grid > div strong { display: block; font-size: 11px; margin-bottom: 4px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
   .wg-summary-grid > div span { display: block; font-size: 13px; word-break: break-all; }
   .size-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .size-row label { display: grid; gap: 6px; }
-  .size-row span { font-size: 12px; color: hsl(var(--muted-foreground)); }
+  .size-row span { font-size: 12px; color: var(--muted-foreground); }
   .size-input { width: 100%; font-family: 'JetBrains Mono', monospace; }
   .editor-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
   .exclude-patterns-input { width: 100%; font-family: 'JetBrains Mono', monospace; resize: vertical; }
@@ -4190,8 +4158,8 @@
   .plex-token-row input { flex: 1; }
   .plex-oauth-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .plex-open-link { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--primary); background: var(--primary); color: var(--primary-foreground); font-size: 13px; font-weight: 600; text-decoration: none; }
-  .plex-oauth-hint { font-size: 12px; color: hsl(var(--muted-foreground)); }
-  .plex-cancel-btn { height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: hsl(var(--muted-foreground)); font-size: 12px; cursor: pointer; }
+  .plex-oauth-hint { font-size: 12px; color: var(--muted-foreground); }
+  .plex-cancel-btn { height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
   .plex-cancel-btn:hover { background: hsl(0 0% 100% / 0.08); }
 
 

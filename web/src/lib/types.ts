@@ -229,10 +229,7 @@ export type PolicySettings = {
   /** Keyed by queue failure/decision reason code. */
   queueDecisionActions: Record<string, QueueDecisionAction>;
   ignoredPatterns: string[];
-  duplicateNzbBehavior: string;
   failNzbWithoutVideo: boolean;
-  importStrategy: string;
-  manualUploadCategory: string;
   blocklistTtlDays: number;
 };
 
@@ -640,7 +637,7 @@ export type FullSettings = {
     articleBufferSize: number;
     providers: UsenetProvider[];
   };
-  metadata: { tmdb: { apiKey: string }; tvdb: { apiKey: string }; language: string; cacheTtlHours: number };
+  metadata: { tmdb: { apiKey: string }; tvdb: { apiKey: string } };
   subtitles: {
     enabled: boolean;
     languages: string[];
