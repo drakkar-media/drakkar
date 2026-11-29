@@ -51,7 +51,9 @@ type QueueSnapshot struct {
 	DispatchBackoffUntil *time.Time `json:"dispatchBackoffUntil,omitempty"`
 	CreatedAt            time.Time  `json:"createdAt"`
 	UpdatedAt            time.Time  `json:"updatedAt"`
-	StagedUpgrade        bool       `json:"-"`
+	// FinishedAt is when the item last entered available/failed; nil while active.
+	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
+	StagedUpgrade bool       `json:"-"`
 }
 
 // ImportedNZB holds the fully parsed contents of a manually-imported NZB --

@@ -22,6 +22,7 @@
   import Panel from '#lib/components/Panel.svelte';
   import Button from '#lib/components/Button.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
+  import Pagination from '#lib/components/Pagination.svelte';
   import { api, subscribeEvents } from '#lib/api.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { runAction, confirmed } from '#lib/actions.js';
@@ -113,10 +114,33 @@
   // "latest activity first" ordering across both terminal states, so it's
   // re-sorted by updatedAt (falling back to createdAt) here rather than
   // trusting the backend's state-bucketed order.
-  $: historyItems = items
+  // History is ordered by when an item finished (finishedAt). updatedAt is
+  // not usable: background maintenance rewrites finished rows, which used to
+  // float months-old items to the top.
+  let historyFilter: 'all' | 'available' | 'failed' = 'all';
+  let historyQuery = '';
+  const finishedTime = (item: QueueItem) => Date.parse(item.finishedAt || item.updatedAt || item.createdAt || '') || 0;
+  $: allHistoryItems = items
     .filter((item) => doneStates.includes(item.state))
     .slice()
-    .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''));
+    .sort((a, b) => finishedTime(b) - finishedTime(a) || b.queueItemId - a.queueItemId);
+  $: historyItems = allHistoryItems.filter((item) =>
+    (historyFilter === 'all' || item.state === historyFilter) &&
+    (!historyQuery.trim() || `${item.libraryTitle} ${item.nzbFileName ?? ''} ${item.failureReason ?? ''}`.toLowerCase().includes(historyQuery.trim().toLowerCase()))
+  );
+  $: historyCounts = {
+    all: allHistoryItems.length,
+    available: allHistoryItems.filter((i) => i.state === 'available').length,
+    failed: allHistoryItems.filter((i) => i.state === 'failed').length
+  };
+
+  function finishedLabel(item: QueueItem): string {
+    const t = finishedTime(item);
+    if (!t) return '';
+    const mins = Math.round((Date.now() - t) / 60000);
+    const rel = mins < 1 ? 'just now' : mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+    return `${rel} · ${new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  }
   $: failedItems = items.filter((item) => item.state === 'failed');
   $: failedHistoryIds = new Set(failedItems.map((item) => item.queueItemId));
   $: selectedFailedIds = Array.from(selectedHistoryIds).filter((id) => failedHistoryIds.has(id));
@@ -409,7 +433,7 @@
     <div class="mt-2 text-sm text-muted-foreground">Active queue jobs</div>
   </div>
   <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{historyItems.length}</div>
+    <div class="text-2xl font-bold leading-none">{allHistoryItems.length}</div>
     <div class="mt-2 text-sm text-muted-foreground">History rows</div>
   </div>
   <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
@@ -475,13 +499,11 @@
     ? 'Active lifecycle rows from request to publication.'
     : tab === 'backedoff'
       ? 'Items the automatic search gave up on for now after many failed candidates — not stuck, just parked until the backoff below expires (or Retry them now).'
-      : historyItems.length >= historyBackendCap
-        ? `Completed and failed rows — showing the most recent ${historyBackendCap}, older rows are trimmed.`
-        : 'Completed and failed rows.'}
+      : 'Finished downloads, most recently finished first.'}
 >
   <div slot="actions">
     <StatusPill tone="neutral">
-      {tab === 'queue' ? `${queueItems.length} active` : tab === 'backedoff' ? `${backedOffItems.length} rows` : `${historyItems.length} rows`}
+      {tab === 'queue' ? `${queueItems.length} active` : tab === 'backedoff' ? `${backedOffItems.length} rows` : `${allHistoryItems.length} rows`}
     </StatusPill>
     <StatusPill tone={workQueue.paused ? 'warn' : 'ok'}>{workQueue.paused ? 'Dispatch paused' : 'Dispatch running'}</StatusPill>
   </div>
@@ -580,7 +602,7 @@
       </div>
     {/if}
   {:else}
-    {#if historyItems.length === 0 && !loading}
+    {#if allHistoryItems.length === 0 && !loading}
       <div class="mt-2 text-sm text-muted-foreground">No history yet.</div>
     {:else}
       {#if failedItems.length > 0}
@@ -610,13 +632,22 @@
           </div>
         </div>
       {/if}
+      <div class="mb-3.5 flex flex-wrap items-center gap-2">
+        {#each [['all', 'All'], ['available', 'Completed'], ['failed', 'Failed']] as [key, label]}
+          <button type="button" aria-pressed={historyFilter === key}
+            class="min-h-8 rounded-full border px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 {historyFilter === key ? 'border-primary bg-primary/15 text-foreground' : 'border-border text-muted-foreground hover:bg-muted'}"
+            on:click={() => { historyFilter = key as typeof historyFilter; historyPage = 1; }}>
+            {label} <span class="ml-1 tabular-nums opacity-70">{historyCounts[key as keyof typeof historyCounts]}</span>
+          </button>
+        {/each}
+        <input type="search" name="history-search" aria-label="Search history" placeholder="Search title or reason…" class="ml-auto h-8 w-full rounded-md border border-border bg-transparent px-3 text-sm sm:w-64" bind:value={historyQuery} on:input={() => (historyPage = 1)} />
+      </div>
       <div class="mb-3.5 flex items-center justify-between gap-3 text-sm text-muted-foreground max-sm:flex-col max-sm:items-start">
-        <div>Showing {historyRangeStart}-{historyRangeEnd} of {historyItems.length}</div>
-        <div class="inline-flex items-center gap-2">
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (historyPage = Math.max(1, historyPage - 1))} disabled={historyPage === 1}>Prev</button>
-          <span>{historyPage}/{historyTotalPages}</span>
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (historyPage = Math.min(historyTotalPages, historyPage + 1))} disabled={historyPage === historyTotalPages}>Next</button>
+        <div>
+          {#if historyItems.length}Showing {historyRangeStart}–{historyRangeEnd} of {historyItems.length}, newest first{:else}No matching items{/if}
+          {#if allHistoryItems.length >= historyBackendCap}<span class="block text-xs">Only the {historyBackendCap} most recently finished downloads are listed.</span>{/if}
         </div>
+        <Pagination page={historyPage} totalPages={historyTotalPages} showFirstLast={false} label="History pages" on:change={(e) => (historyPage = e.detail)} />
       </div>
       <div class="grid gap-2.5">
         {#each pagedHistoryItems as item (item.queueItemId)}
@@ -665,10 +696,11 @@
                 {/if}
               </div>
             </div>
-            <div class="mt-3.5 text-sm text-muted-foreground">
+            <div class="mt-3.5 flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
               <StatusPill tone={item.state === 'available' ? 'ok' : 'danger'}>
                 {item.state === 'available' ? 'Available' : humanize(item.failureReason || 'failed')}
               </StatusPill>
+              {#if finishedLabel(item)}<span class="tabular-nums">{item.state === 'available' ? 'Completed' : 'Failed'} {finishedLabel(item)}</span>{/if}
             </div>
           </div>
         {/each}

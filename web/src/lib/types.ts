@@ -159,6 +159,8 @@ export type QueueItem = {
   dispatchBackoffUntil?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** When the item last entered available/failed; absent while active. */
+  finishedAt?: string;
 };
 
 export type WorkQueueStatus = {

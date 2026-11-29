@@ -48,7 +48,8 @@ const queueSnapshotQuery = `
 		q.dispatch_attempt_count,
 		q.dispatch_backoff_until,
 		q.created_at,
-		q.updated_at
+		q.updated_at,
+		q.finished_at
 	from queue_items q
 	join library_items l on l.id = q.library_item_id
 	left join episodes ep on ep.id = l.episode_id
@@ -69,7 +70,7 @@ func scanQueueSnapshot(row queueSnapshotScanner) (QueueSnapshot, error) {
 	var selectedRelease sql.NullInt64
 	var nzbDocument sql.NullInt64
 	var seasonNumber, episodeNumber sql.NullInt64
-	var backoffUntil sql.NullTime
+	var backoffUntil, finishedAt sql.NullTime
 	if err := row.Scan(
 		&item.QueueItemID,
 		&item.LibraryItemID,
@@ -89,8 +90,12 @@ func scanQueueSnapshot(row queueSnapshotScanner) (QueueSnapshot, error) {
 		&backoffUntil,
 		&item.CreatedAt,
 		&item.UpdatedAt,
+		&finishedAt,
 	); err != nil {
 		return QueueSnapshot{}, err
+	}
+	if finishedAt.Valid {
+		item.FinishedAt = &finishedAt.Time
 	}
 	if backoffUntil.Valid {
 		item.DispatchBackoffUntil = &backoffUntil.Time
@@ -258,7 +263,7 @@ func (db *DB) ListQueue(ctx context.Context) ([]QueueSnapshot, error) {
 		recent_history as (
 			select q.id from queue_items q
 			where q.state in ('available', 'failed')
-			order by q.updated_at desc, q.id desc
+			order by q.finished_at desc nulls last, q.id desc
 			limit 200
 		),
 		ids as (select id from active union select id from recent_history)
@@ -1223,7 +1228,7 @@ func (db *DB) ListSabHistoryItems(ctx context.Context, category string, start, l
 		       OR ($1 = 'tv' AND li.media_type IN ('tv', 'episode'))
 		       OR ($1 NOT IN ('movies', 'tv')))
 		  AND (cardinality($4::bigint[]) = 0 OR li.id = ANY($4::bigint[]))
-		ORDER BY (q.state = 'failed') DESC, q.updated_at DESC
+		ORDER BY (q.state = 'failed') DESC, COALESCE(q.finished_at, q.updated_at) DESC, q.id DESC
 		LIMIT $2 OFFSET $3`, category, limit, start, ids)
 	if err != nil {
 		return nil, 0, err
