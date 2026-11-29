@@ -136,7 +136,7 @@
   </a>
 </PageHeader>
 
-{#if loadError}<div class="mb-3 rounded-xl px-3.5 py-2.5 text-sm" style="background: hsl(var(--status-failed) / 0.15); color: hsl(var(--status-failed))">Error: {loadError}</div>{/if}
+{#if loadError}<div class="mb-3 rounded-xl px-3.5 py-2.5 text-sm bg-status-failed/15 text-status-failed">Error: {loadError}</div>{/if}
 
 <div class="mb-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto]">
   <div class="flex h-11 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
@@ -180,17 +180,15 @@
       {:else}
         {#each filtered as entry, i (i)}
           <Table.Row
-            class="border-b border-white/[0.04] last:border-b-0"
-            style={levelTone(entry.level) === 'error' ? 'background: hsl(var(--status-failed) / 0.06)' : levelTone(entry.level) === 'warn' ? 'background: hsl(var(--status-warning) / 0.06)' : undefined}
+            class="border-b border-white/[0.04] last:border-b-0 {levelTone(entry.level) === 'error' ? 'bg-status-failed/6' : levelTone(entry.level) === 'warn' ? 'bg-status-warning/6' : ''}"
           >
             <Table.Cell class="w-35 whitespace-nowrap align-top font-mono text-xs text-muted-foreground">{fmtDate(entry.time)}</Table.Cell>
             <Table.Cell class="w-18 align-top">
               <span
-                class="inline-block rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em]"
-                style={entry.level === 'error' ? 'background: hsl(var(--status-failed) / 0.2); color: hsl(var(--status-failed))'
-                  : entry.level === 'warn' ? 'background: hsl(var(--status-warning) / 0.2); color: hsl(var(--status-warning))'
-                  : entry.level === 'info' ? 'background: hsl(var(--status-unreleased) / 0.15); color: hsl(var(--status-unreleased))'
-                  : 'background: color-mix(in oklch, var(--muted-foreground) 15%, transparent); color: var(--muted-foreground)'}
+                class="inline-block rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] {entry.level === 'error' ? 'bg-status-failed/20 text-status-failed'
+                  : entry.level === 'warn' ? 'bg-status-warning/20 text-status-warning'
+                  : entry.level === 'info' ? 'bg-status-unreleased/15 text-status-unreleased'
+                  : 'bg-muted-foreground/15 text-muted-foreground'}"
               >{(entry.level || '?').toUpperCase()}</span>
             </Table.Cell>
             <Table.Cell class="w-40 whitespace-nowrap align-top font-mono text-xs text-muted-foreground">{entry.service || '—'}</Table.Cell>

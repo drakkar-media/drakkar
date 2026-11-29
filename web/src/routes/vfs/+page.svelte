@@ -291,8 +291,8 @@
                   </span>
                   {#if sid}
                     <button
-                      class="flex size-5.5 shrink-0 items-center justify-center rounded-md border transition-colors"
-                      style="border-color: hsl(var(--status-failed) / 0.25); background: hsl(var(--status-failed) / 0.08); color: hsl(var(--status-failed) / 0.8)"
+                      class="flex size-5.5 shrink-0 items-center justify-center rounded-md border transition-colors border-status-failed/25 bg-status-failed/8 text-status-failed/80"
+                     
                       title="Stop stream"
                       aria-label="Stop stream"
                       on:click={() => stopStream(sid)}

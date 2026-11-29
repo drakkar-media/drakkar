@@ -212,25 +212,25 @@
       <div class="mt-2 text-sm text-muted-foreground">Total published symlinks</div>
     </div>
     <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none" style="color: hsl(var(--status-available))">{healthy}</div>
+      <div class="text-2xl font-bold leading-none text-status-available">{healthy}</div>
       <div class="mt-2 text-sm text-muted-foreground">Healthy symlinks ({healthyPct}%)</div>
-      <div class="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full" style={`width:${healthyPct}%; background: hsl(var(--status-available))`}></div></div>
+      <div class="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-status-available" style={`width:${healthyPct}%`}></div></div>
     </div>
     <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none" style="color: hsl(var(--status-warning))">{summary.neverChecked}</div>
+      <div class="text-2xl font-bold leading-none text-status-warning">{summary.neverChecked}</div>
       <div class="mt-2 text-sm text-muted-foreground">Never checked</div>
     </div>
     <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none" style="color: hsl(var(--status-failed))">{broken}</div>
+      <div class="text-2xl font-bold leading-none text-status-failed">{broken}</div>
       <div class="mt-2 text-sm text-muted-foreground">Broken symlinks</div>
     </div>
-    <div class="rounded-xl border p-4 {consistencyIssues > 0 ? '' : 'border-border bg-card/80'}" style={consistencyIssues > 0 ? 'border-color: hsl(var(--status-failed) / 0.28); background: color-mix(in oklch, var(--card) 82%, transparent);' : undefined}>
-      <div class="text-2xl font-bold leading-none" style={consistencyIssues > 0 ? 'color: hsl(var(--status-failed))' : 'color: hsl(var(--status-available))'}>{consistencyIssues}</div>
+    <div class="rounded-xl border p-4 {consistencyIssues > 0 ? 'border-status-failed/28 bg-card/80' : 'border-border bg-card/80'}">
+      <div class="text-2xl font-bold leading-none {consistencyIssues > 0 ? 'text-status-failed' : 'text-status-available'}">{consistencyIssues}</div>
       <div class="mt-2 text-sm text-muted-foreground">Consistency issues</div>
       <div class="mt-1 text-[11px] text-muted-foreground/70">Available items with no symlink</div>
     </div>
     <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none" style={uncalibrated > 0 ? 'color: hsl(var(--status-warning))' : 'color: hsl(var(--status-available))'}>{uncalibrated}</div>
+      <div class="text-2xl font-bold leading-none {uncalibrated > 0 ? 'text-status-warning' : 'text-status-available'}">{uncalibrated}</div>
       <div class="mt-2 text-sm text-muted-foreground">Uncalibrated NZB files</div>
       <div class="mt-1 text-[11px] text-muted-foreground/70">Pending yEnc offset correction</div>
     </div>
@@ -250,8 +250,8 @@
   {/if}
 
   {#if summary.neverChecked > 0}
-    <div class="mb-4.5 rounded-xl border px-4.5 py-4" style="border-color: hsl(var(--status-warning) / 0.28); background: hsl(var(--status-warning) / 0.08);">
-      <div class="mb-2 flex items-center gap-2 font-bold" style="color: hsl(var(--status-warning))"><HeartPulse size={16} /> Attention</div>
+    <div class="mb-4.5 rounded-xl border px-4.5 py-4 border-status-warning/28 bg-status-warning/8">
+      <div class="mb-2 flex items-center gap-2 font-bold text-status-warning"><HeartPulse size={16} /> Attention</div>
       <ul class="m-0 list-disc pl-4.5 text-foreground">
         <li>{summary.neverChecked} item(s) have never been health-checked.</li>
         <li>Run a check now for immediate verification, or wait for the next scheduled background check.</li>
@@ -260,8 +260,8 @@
   {/if}
 
   {#if consistencyIssues > 0}
-    <div class="mb-4.5 rounded-xl border px-4.5 py-4" style="border-color: hsl(var(--status-failed) / 0.28); background: hsl(var(--status-failed) / 0.06);">
-      <div class="mb-2 flex items-center gap-2 font-bold" style="color: hsl(var(--status-failed))"><AlertTriangle size={16} /> Consistency Issues</div>
+    <div class="mb-4.5 rounded-xl border px-4.5 py-4 border-status-failed/28 bg-status-failed/6">
+      <div class="mb-2 flex items-center gap-2 font-bold text-status-failed"><AlertTriangle size={16} /> Consistency Issues</div>
       <p class="m-0 text-foreground">
         {consistencyIssues} library item(s) are marked <strong>available</strong> but have no published symlink.
         These items may show as available in the library but will not stream.
@@ -322,8 +322,7 @@
       <div class="flex gap-0.5 rounded-lg bg-muted p-0.75">
         <button class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter === 'all' ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:text-foreground'}" on:click={() => setFilter('all')}>All</button>
         <button
-          class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter === 'broken' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
-          style={filter === 'broken' ? 'background: hsl(var(--status-failed) / 0.15); color: hsl(var(--status-failed))' : undefined}
+          class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter === 'broken' ? 'bg-status-failed/15 text-status-failed' : 'text-muted-foreground hover:text-foreground'}"
           on:click={() => setFilter('broken')}
         >Broken</button>
         <button class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter === 'unchecked' ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:text-foreground'}" on:click={() => setFilter('unchecked')}>Unchecked</button>

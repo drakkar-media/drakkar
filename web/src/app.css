@@ -765,6 +765,14 @@ h3 { font-size: clamp(1rem, 1.4vw, 1.25rem);  font-weight: 600; line-height: 1.2
 }
 
 @theme inline {
+  --color-danger: hsl(var(--danger));
+  --color-status-available: hsl(var(--status-available));
+  --color-status-partial: hsl(var(--status-partial));
+  --color-status-downloading: hsl(var(--status-downloading));
+  --color-status-missing: hsl(var(--status-missing));
+  --color-status-failed: hsl(var(--status-failed));
+  --color-status-unreleased: hsl(var(--status-unreleased));
+  --color-status-warning: hsl(var(--status-warning));
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

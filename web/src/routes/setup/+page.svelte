@@ -69,14 +69,14 @@
           type="password"
           bind:value={confirm}
           autocomplete="new-password"
-          style={passwordMismatch ? 'border-color: hsl(var(--danger) / 0.7)' : undefined}
+          class={passwordMismatch ? 'border-danger/70' : ''}
           required
         />
-        {#if passwordMismatch}<span class="text-xs" style="color: hsl(var(--danger))">Passwords do not match.</span>{/if}
+        {#if passwordMismatch}<span class="text-xs text-danger">Passwords do not match.</span>{/if}
       </div>
 
       {#if error}
-        <p class="m-0 text-sm" style="color: hsl(var(--danger))">{error}</p>
+        <p class="m-0 text-sm text-danger">{error}</p>
       {/if}
 
       <Button kind="primary" type="submit" disabled={!canSubmit}>

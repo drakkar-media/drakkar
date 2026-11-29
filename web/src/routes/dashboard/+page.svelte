@@ -213,10 +213,10 @@
               <svelte:component
                 this={info.enabled && info.configured ? CheckCircle : AlertCircle}
                 size={12}
-                style={info.enabled && info.configured ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-warning))'}
+                class={info.enabled && info.configured ? 'text-status-available' : 'text-status-warning'}
               />
               <span>{name}</span>
-              <span class="text-[11px] {info.enabled && info.configured ? '' : 'text-muted-foreground'}" style={info.enabled && info.configured ? 'color: hsl(var(--status-available))' : ''}>
+              <span class="text-[11px] {info.enabled && info.configured ? 'text-status-available' : 'text-muted-foreground'}">
                 {!info.enabled ? 'off' : info.configured ? 'ok' : 'not configured'}
               </span>
             </div>
@@ -228,10 +228,10 @@
             <svelte:component
               this={privacyOk ? CheckCircle : AlertCircle}
               size={12}
-              style={privacyOk ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-warning))'}
+              class={privacyOk ? 'text-status-available' : 'text-status-warning'}
             />
             <span>privacy</span>
-            <span class="text-[11px] {privacyOk ? '' : 'text-muted-foreground'}" style={privacyOk ? 'color: hsl(var(--status-available))' : ''}>
+            <span class="text-[11px] {privacyOk ? 'text-status-available' : 'text-muted-foreground'}">
               {privacyStatus.mode}{privacyStatus.mode !== 'direct' ? ` · ${privacyStatus.status}` : ''}
             </span>
           </div>

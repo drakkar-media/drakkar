@@ -60,7 +60,7 @@
       </div>
 
       {#if error}
-        <p class="m-0 text-sm" style="color: hsl(var(--danger))">{error}</p>
+        <p class="m-0 text-sm text-danger">{error}</p>
       {/if}
 
       <Button kind="primary" type="submit" disabled={loading}>

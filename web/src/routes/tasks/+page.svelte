@@ -201,7 +201,7 @@
     <div class="mt-2 text-sm text-muted-foreground">Manual operations</div>
   </div>
   <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none" style={runningCount > 0 ? 'color: hsl(var(--status-warning))' : undefined}>{runningCount}</div>
+    <div class="text-2xl font-bold leading-none" class:text-status-warning={runningCount > 0}>{runningCount}</div>
     <div class="mt-2 text-sm text-muted-foreground">Currently running</div>
   </div>
   <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
@@ -256,7 +256,7 @@
               <div class="font-semibold">{task.label}</div>
               <div class="mt-2 text-sm text-muted-foreground">{task.description}</div>
               {#if result}
-                <div class="mt-2.5 inline-flex items-center gap-1.5 font-mono text-xs" style={result.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
+                <div class="mt-2.5 inline-flex items-center gap-1.5 font-mono text-xs" class:text-status-available={result.ok} class:text-status-failed={!result.ok}>
                   <svelte:component this={result.ok ? CheckCircle2 : AlertTriangle} size={12} />
                   <span>{result.detail}</span>
                 </div>

@@ -172,7 +172,7 @@
       <div class="rounded-xl border border-border bg-white/[0.03] px-4 py-3.5">
         <div
           class="text-2xl font-bold leading-none"
-          style={card.tone === 'ok' ? 'color: hsl(var(--status-available))' : card.tone === 'warn' ? 'color: hsl(var(--status-warning))' : card.tone === 'primary' ? 'color: var(--primary)' : 'color: var(--foreground)'}
+          class:text-status-available={card.tone === 'ok'} class:text-status-warning={card.tone === 'warn'} class:text-primary={card.tone === 'primary'}
         >{card.value}</div>
         <div class="mt-2 text-sm text-muted-foreground">{card.label}</div>
       </div>
@@ -196,7 +196,7 @@
                 <div class="mt-2 break-words text-sm text-muted-foreground">{row.detail}</div>
               </div>
             </div>
-            <span class="shrink-0" aria-hidden="true" style={row.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
+            <span class="shrink-0 {row.ok ? 'text-status-available' : 'text-status-failed'}" aria-hidden="true">
               <svelte:component this={row.ok ? CheckCircle2 : XCircle} size={18} />
             </span>
           </div>

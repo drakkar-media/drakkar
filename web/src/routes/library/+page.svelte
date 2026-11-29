@@ -207,10 +207,10 @@
 
   <!-- Status legend — matches reference Library.tsx groupStatus() -->
   <div class="flex flex-wrap gap-3.5 text-xs text-muted-foreground">
-    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full" style="background: hsl(var(--status-available))"></span>Completed</span>
-    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full" style="background: hsl(var(--status-downloading))"></span>Downloading</span>
-    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full" style="background: hsl(var(--status-unreleased))"></span>Queued</span>
-    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full" style="background: hsl(var(--status-missing))"></span>Missing</span>
+    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full bg-status-available"></span>Completed</span>
+    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full bg-status-downloading"></span>Downloading</span>
+    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full bg-status-unreleased"></span>Queued</span>
+    <span class="flex items-center gap-1.5"><span class="size-2.5 shrink-0 rounded-full bg-status-missing"></span>Missing</span>
   </div>
 
   <!-- Filter bar -->

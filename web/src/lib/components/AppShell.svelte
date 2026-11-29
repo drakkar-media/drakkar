@@ -345,7 +345,7 @@
                   <div
                     class="border-b border-l-[3px] px-3.5 py-2.5"
                     class:border-l-primary={item.tone === 'info'}
-                    style={item.tone === 'success' ? 'border-left-color: hsl(var(--status-available))' : item.tone === 'error' ? 'border-left-color: hsl(var(--status-failed))' : undefined}
+                    class:border-l-status-available={item.tone === 'success'} class:border-l-status-failed={item.tone === 'error'}
                   >
                     <div class="text-sm leading-snug">{item.message}</div>
                     <div class="mt-0.5 text-xs text-muted-foreground">{relativeTime(item.at)}</div>

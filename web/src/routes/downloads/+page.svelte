@@ -576,7 +576,7 @@
       </div>
       <div class="grid gap-2.5">
         {#each pagedBackedOffItems as item (item.queueItemId)}
-          <div class="rounded-xl border px-4.5 py-4" style="border-color: hsl(var(--status-warning) / 0.28); background: hsl(var(--status-warning) / 0.05);">
+          <div class="rounded-xl border px-4.5 py-4 border-status-warning/28 bg-status-warning/5">
             <div class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <div class="min-w-0 overflow-hidden">
                 <div class="truncate font-semibold">
@@ -651,7 +651,7 @@
       </div>
       <div class="grid gap-2.5">
         {#each pagedHistoryItems as item (item.queueItemId)}
-          <div class="rounded-xl border px-4.5 py-4 {item.state === 'failed' ? '' : 'border-border bg-card/80'}" style={item.state === 'failed' ? 'border-color: hsl(var(--danger) / 0.28); background: hsl(var(--danger) / 0.05);' : undefined}>
+          <div class="rounded-xl border px-4.5 py-4 {item.state === 'failed' ? 'border-danger/28 bg-danger/5' : 'border-border bg-card/80'}">
             <div class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 {#if item.state === 'failed'}
