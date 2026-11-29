@@ -24,6 +24,9 @@
   import Button from '#lib/components/Button.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
+  import * as Dialog from '#lib/components/ui/dialog/index.js';
+  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import MetricCard from '#lib/components/MetricCard.svelte';
   import { api, subscribeEvents } from '#lib/api.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
@@ -37,6 +40,38 @@
   let nzbUrl = '';
   let nzbPassword = '';
   let addingUrl = false;
+  let addOpen = false;
+
+  async function addFromUrl() {
+    const url = nzbUrl.trim();
+    if (!url) return;
+    await runAction(() => api.addNzbUrl(url, nzbPassword), {
+      setWorking: (v) => (addingUrl = v),
+      successMessage: () => 'NZB queued from URL',
+      afterSuccess: async () => {
+        nzbUrl = '';
+        nzbPassword = '';
+        addOpen = false;
+        await load();
+      }
+    });
+  }
+
+  async function addFromFile(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    await runAction(() => api.addNzb(file, nzbPassword), {
+      setWorking: (v) => (uploading = v),
+      successMessage: () => `${file.name} queued`,
+      afterSuccess: async () => {
+        nzbPassword = '';
+        addOpen = false;
+        await load();
+      }
+    });
+    input.value = '';
+  }
 
   let items: QueueItem[] = [];
   let workQueue: WorkQueueStatus = { paused: false, depth: 0 };
@@ -410,33 +445,10 @@
       Clear Failed
     </Button>
   {/if}
-  <label
-    class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-transparent px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted {uploading ? 'cursor-default opacity-55' : ''}"
-    title="Upload NZB file"
-  >
+  <Button kind="primary" on:click={() => (addOpen = true)}>
     <Upload size={14} />
-    {uploading ? 'Uploading…' : 'Upload NZB'}
-    <input
-      type="file"
-      accept=".nzb,application/x-nzb,application/xml,text/xml"
-      class="hidden"
-      disabled={uploading}
-      on:change={async (e) => {
-        const input = e.currentTarget as HTMLInputElement;
-        const file = input.files?.[0];
-        if (!file) return;
-        await runAction(() => api.addNzb(file, nzbPassword), {
-          setWorking: (v) => (uploading = v),
-          successMessage: () => `${file.name} queued`,
-          afterSuccess: async () => {
-            nzbPassword = '';
-            await load();
-          }
-        });
-        input.value = '';
-      }}
-    />
-  </label>
+    Add NZB
+  </Button>
 </PageHeader>
 
 <section class="mb-5 grid grid-cols-2 gap-3.5 sm:grid-cols-3">
@@ -445,39 +457,36 @@
   <MetricCard label="Failed items" value={failedItems.length} tone={failedItems.length > 0 ? 'danger' : 'neutral'} />
 </section>
 
-<form class="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" on:submit|preventDefault={async () => {
-  const url = nzbUrl.trim();
-  if (!url) return;
-  await runAction(() => api.addNzbUrl(url, nzbPassword), {
-    setWorking: (v) => (addingUrl = v),
-    successMessage: () => 'NZB queued from URL',
-    afterSuccess: async () => {
-      nzbUrl = '';
-      nzbPassword = '';
-      await load();
-    }
-  });
-}}>
-  <div class="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
-    <Link size={14} aria-hidden="true" />
-    <input bind:value={nzbUrl} type="url" name="nzbUrl" aria-label="NZB URL" placeholder="Paste NZB URL to import…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" disabled={addingUrl} />
-  </div>
-  <input
-    bind:value={nzbPassword}
-    type="text"
-    autocomplete="off"
-    name="archivePassword"
-    aria-label="Archive password (optional)"
-    spellcheck="false"
-    placeholder="Archive password (optional)…"
-    title="Used for the next NZB file or URL you add. Passwords in the NZB itself or as {'{{password}}'} in its name are detected automatically."
-    class="!h-10 w-full rounded-xl border border-border bg-muted/40 px-3.5 text-sm sm:w-56"
-    disabled={addingUrl}
-  />
-  <Button kind="secondary" type="submit" disabled={!nzbUrl.trim() || addingUrl}>
-    {addingUrl ? 'Adding…' : 'Add NZB URL'}
-  </Button>
-</form>
+<Dialog.Root bind:open={addOpen}>
+  <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Header>
+      <Dialog.Title>Add NZB</Dialog.Title>
+      <Dialog.Description>Queue a release from a link or an .nzb file.</Dialog.Description>
+    </Dialog.Header>
+    <form class="grid gap-3" on:submit|preventDefault={addFromUrl}>
+      <label class="grid gap-1.5 text-sm">
+        <span class="font-medium">NZB link</span>
+        <input bind:value={nzbUrl} type="url" name="nzbUrl" placeholder="https://…" class="h-10 rounded-lg border border-border bg-muted/40 px-3" disabled={addingUrl || uploading} />
+      </label>
+      <label class="grid gap-1.5 text-sm">
+        <span class="font-medium">Archive password <span class="font-normal text-muted-foreground">(optional)</span></span>
+        <input bind:value={nzbPassword} type="text" name="archivePassword" autocomplete="off" spellcheck="false" class="h-10 rounded-lg border border-border bg-muted/40 px-3" disabled={addingUrl || uploading} />
+        <span class="text-xs text-muted-foreground">Passwords inside the NZB, or as {'{{password}}'} in its name, are found automatically.</span>
+      </label>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <label class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium transition-colors hover:bg-muted {uploading ? 'cursor-default opacity-55' : ''}">
+          <Upload size={14} aria-hidden="true" />
+          {uploading ? 'Uploading…' : 'Choose .nzb file…'}
+          <input type="file" accept=".nzb,application/x-nzb,application/xml,text/xml" class="sr-only" disabled={uploading || addingUrl} on:change={addFromFile} />
+        </label>
+        <Button kind="primary" type="submit" disabled={!nzbUrl.trim() || addingUrl || uploading}>
+          <Link size={14} />
+          {addingUrl ? 'Adding…' : 'Add link'}
+        </Button>
+      </div>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>
 
 <div class="mb-3 mt-5 flex gap-1.5" role="tablist" aria-label="Download views">
   {#each [
@@ -525,7 +534,7 @@
         <div>Showing {queueRangeStart}-{queueRangeEnd} of {queueItems.length}</div>
         <Pagination page={queuePage} totalPages={queueTotalPages} showFirstLast={false} on:change={(e) => (queuePage = e.detail)} />
       </div>
-      <div class="grid gap-2.5">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {#each pagedQueueItems as item (item.queueItemId)}
           {@const pct = stageProgress(item.state)}
           <div class="rounded-xl border border-border bg-card/80 px-4.5 py-4">
@@ -575,7 +584,7 @@
         <div>Showing {backedOffRangeStart}-{backedOffRangeEnd} of {backedOffItems.length}</div>
         <Pagination page={backedOffPage} totalPages={backedOffTotalPages} showFirstLast={false} on:change={(e) => (backedOffPage = e.detail)} />
       </div>
-      <div class="grid gap-2.5">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {#each pagedBackedOffItems as item (item.queueItemId)}
           <div class="rounded-xl border px-4.5 py-4 border-status-warning/28 bg-status-warning/5">
             <div class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
@@ -617,7 +626,7 @@
             />
             <span>Select visible failed ({visibleFailedHistoryIds.length})</span>
           </label>
-          <div class="flex items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2.5">
             <StatusPill tone="neutral">{selectedFailedCount} selected</StatusPill>
             <Button kind="secondary" on:click={() => manageSelectedFailed('remove_and_blocklist')} disabled={isBusy('manage-selected-remove_and_blocklist') || selectedFailedCount === 0}>
               <Trash2 size={14} />
@@ -650,7 +659,7 @@
         </div>
         <Pagination page={historyPage} totalPages={historyTotalPages} showFirstLast={false} label="History pages" on:change={(e) => (historyPage = e.detail)} />
       </div>
-      <div class="grid gap-2.5">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-2.5">
         {#each pagedHistoryItems as item (item.queueItemId)}
           <div class="rounded-xl border px-4.5 py-4 {item.state === 'failed' ? 'border-danger/28 bg-danger/5' : 'border-border bg-card/80'}">
             <div class="flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
@@ -686,20 +695,29 @@
                     <RotateCcw size={14} />
                     Retry
                   </Button>
-                  <Button kind="secondary" on:click={() => manageFailedItem(item.queueItemId, 'remove_and_blocklist')} disabled={isBusy(`manage-${item.queueItemId}`)}>
-                    <Trash2 size={14} />
-                    Blocklist
-                  </Button>
-                  <Button kind="secondary" on:click={() => manageFailedItem(item.queueItemId, 'remove_blocklist_and_search')} disabled={isBusy(`manage-${item.queueItemId}`)}>
-                    <SearchCheck size={14} />
-                    Replace
-                  </Button>
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger>
+                      {#snippet child({ props })}
+                        <button type="button" {...props} class="grid size-9 place-items-center rounded-md border border-border text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50" aria-label="More actions for {item.libraryTitle}" disabled={isBusy(`manage-${item.queueItemId}`)}>
+                          <Ellipsis size={16} aria-hidden="true" />
+                        </button>
+                      {/snippet}
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="end" class="w-60">
+                      <DropdownMenu.Item onSelect={() => manageFailedItem(item.queueItemId, 'remove_blocklist_and_search')}>
+                        <SearchCheck size={14} /> Blocklist release and search again
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item onSelect={() => manageFailedItem(item.queueItemId, 'remove_and_blocklist')}>
+                        <Trash2 size={14} /> Blocklist release and remove
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Root>
                 {/if}
               </div>
             </div>
             <div class="mt-3.5 flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
               <StatusPill tone={item.state === 'available' ? 'ok' : 'danger'}>
-                {item.state === 'available' ? 'Available' : humanize(item.failureReason || 'failed')}
+                <span class="truncate" title={item.failureReason || undefined}>{item.state === 'available' ? 'Available' : humanize(item.failureReason || 'failed')}</span>
               </StatusPill>
               {#if finishedLabel(item)}<span class="tabular-nums">{item.state === 'available' ? 'Completed' : 'Failed'} {finishedLabel(item)}</span>{/if}
             </div>
