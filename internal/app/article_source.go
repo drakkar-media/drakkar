@@ -320,6 +320,18 @@ func (d *dynamicArticleSource) Exists(ctx context.Context, messageID string) err
 	return c.fetcher.Exists(ctx, messageID)
 }
 
+func (d *dynamicArticleSource) ExistsMany(ctx context.Context, ids []string) []error {
+	c := d.get()
+	if c == nil || c.fetcher == nil {
+		out := make([]error, len(ids))
+		for i := range out {
+			out[i] = errNoUsenetProviders
+		}
+		return out
+	}
+	return c.fetcher.ExistsMany(ctx, ids)
+}
+
 func (d *dynamicArticleSource) DecodedSize(ctx context.Context, messageID string) (int64, error) {
 	c := d.get()
 	if c == nil || c.fetcher == nil {

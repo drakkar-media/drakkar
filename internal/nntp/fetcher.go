@@ -121,9 +121,16 @@ func (f *SegmentFetcher) DecodedStart(ctx context.Context, messageID string) (st
 
 // Exists verifies that the article exists without forcing a full decoded-body
 // download when the underlying source supports NNTP STAT.
+//
+// It runs at the priority set by stream.WithFetchPriority (interactive by
+// default), so background health checks no longer STAT on the playback lane.
 func (f *SegmentFetcher) Exists(ctx context.Context, messageID string) error {
 	if f == nil || f.source == nil {
 		return errors.New("nntp source unavailable")
+	}
+	priority := stream.FetchPriorityFrom(ctx, stream.PriorityInteractive)
+	if ps, ok := f.source.(PriorityStatSource); ok {
+		return ps.StatPriority(ctx, messageID, priority)
 	}
 	if statSource, ok := f.source.(interface {
 		Stat(context.Context, string) error
@@ -132,6 +139,25 @@ func (f *SegmentFetcher) Exists(ctx context.Context, messageID string) error {
 	}
 	_, err := f.DecodedSize(ctx, messageID)
 	return err
+}
+
+// ExistsMany checks many articles at once (pipelined STATs where the
+// source chain supports it); results[i] is Exists' answer for ids[i].
+func (f *SegmentFetcher) ExistsMany(ctx context.Context, ids []string) []error {
+	if f == nil || f.source == nil {
+		out := make([]error, len(ids))
+		fillErr(out, 0, errors.New("nntp source unavailable"))
+		return out
+	}
+	priority := stream.FetchPriorityFrom(ctx, stream.PriorityInteractive)
+	if bs, ok := f.source.(BatchStatter); ok {
+		return bs.StatMany(ctx, ids, priority)
+	}
+	out := make([]error, len(ids))
+	for i, id := range ids {
+		out[i] = f.Exists(ctx, id)
+	}
+	return out
 }
 
 // FetchRange fetches segment's requested byte range at interactive priority;

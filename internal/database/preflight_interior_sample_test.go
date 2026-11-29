@@ -363,3 +363,53 @@ func TestStrictCheckFirstSegmentsSkipsPositionCheckWithoutPositionSupport(t *tes
 		t.Fatalf("expected a fetcher without position support to pass (graceful degradation), got: %v", err)
 	}
 }
+
+type batchMapChecker struct {
+	mapSegmentChecker
+	batches int
+}
+
+func (b *batchMapChecker) ExistsMany(ctx context.Context, ids []string) []error {
+	b.batches++
+	out := make([]error, len(ids))
+	for i, id := range ids {
+		out[i] = b.Exists(ctx, id)
+	}
+	return out
+}
+
+// A multi-volume release whose middle volume is gone must fail preflight
+// when batching is available (one batch, confirmed by a fresh check), and
+// is left alone without batching, as before.
+func TestPreflightVolumeSampleCatchesMissingMiddleVolume(t *testing.T) {
+	dsn := os.Getenv("DRAKKAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DRAKKAR_TEST_DATABASE_URL not set")
+	}
+	sqlDB, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	ctx := context.Background()
+	var files [][]string
+	for v := 0; v < 10; v++ {
+		files = append(files, makeMessageIDs(5, fmt.Sprintf("vol%d", v)))
+	}
+	nzbDocID, cleanup := insertPreflightFixture(t, sqlDB, ctx, "preflight-volume-sample", files)
+	defer cleanup()
+	missing := map[string]bool{files[5][0]: true}
+
+	plain := &DB{SQL: sqlDB, SegmentFetcher: &mapSegmentChecker{missing: missing}}
+	if err := plain.PreflightCheckFirstSegments(ctx, nzbDocID); err != nil {
+		t.Fatalf("without batching the middle volume is not sampled (unchanged behavior), got %v", err)
+	}
+	batched := &batchMapChecker{mapSegmentChecker: mapSegmentChecker{missing: missing}}
+	db := &DB{SQL: sqlDB, SegmentFetcher: batched}
+	if err := db.PreflightCheckFirstSegments(ctx, nzbDocID); err == nil {
+		t.Fatal("expected the missing middle volume to fail preflight")
+	}
+	if batched.batches != 1 {
+		t.Fatalf("expected one pipelined batch, got %d", batched.batches)
+	}
+}

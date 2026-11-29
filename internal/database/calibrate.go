@@ -14,6 +14,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/nntp"
 	"github.com/drakkar-media/drakkar/internal/observability"
+	"github.com/drakkar-media/drakkar/internal/stream"
 	"github.com/drakkar-media/drakkar/internal/yenc"
 )
 
@@ -51,6 +52,14 @@ const maxPlausibleFirstSegmentStart = 10 << 20
 type SegmentChecker interface {
 	Exists(ctx context.Context, messageID string) error
 }
+
+// SegmentBatchChecker checks many articles in one go (pipelined STATs).
+type SegmentBatchChecker interface {
+	ExistsMany(ctx context.Context, ids []string) []error
+}
+
+// fullSegmentCheckBatch is the number of articles per pipelined batch.
+const fullSegmentCheckBatch = 200
 
 type segmentPair struct{ first, last string }
 
@@ -238,7 +247,92 @@ func (db *DB) PreflightCheckFirstSegments(ctx context.Context, nzbDocumentID int
 		go checkOne(messageID, "interior sample")
 	}
 	wg.Wait()
-	return firstErr
+	if firstErr != nil {
+		return firstErr
+	}
+	return db.preflightVolumeSample(ctx, nzbDocumentID, checker)
+}
+
+// preflightVolumeSampleSize is how many volumes of a multi-file release
+// get their first article checked at preflight.
+const preflightVolumeSampleSize = 24
+
+// preflightVolumeSample checks the first article of up to
+// preflightVolumeSampleSize volumes spread across a multi-file release, in
+// one pipelined batch, so a missing middle volume is caught before
+// publishing instead of when playback reaches it (the first/last pair only
+// covers the set's two ends). It only runs where batching is available --
+// checking volumes one by one is the burst that used to trip the provider
+// circuit breaker -- and only a miss confirmed by a fresh second check
+// fails the release; timeouts and throttling never do.
+func (db *DB) preflightVolumeSample(ctx context.Context, nzbDocumentID int64, checker SegmentChecker) error {
+	batcher, ok := db.SegmentFetcher.(SegmentBatchChecker)
+	if !ok {
+		return nil
+	}
+	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
+	if err != nil {
+		return err
+	}
+	rows, err := db.SQL.QueryContext(ctx, `
+		SELECT nf.subject, nf.first_message_id, nf.message_ids_packed,
+		       CASE WHEN nf.first_message_id = '' THEN coalesce(nf.message_ids::text, '{}') ELSE '{}' END,
+		       nf.store_file_index
+		FROM nzb_files nf
+		WHERE nf.nzb_document_id = $1
+		  AND (nf.message_id_count > 0 OR coalesce(array_length(nf.message_ids, 1), 0) > 0)
+		ORDER BY nf.id ASC`, nzbDocumentID)
+	if err != nil {
+		return err
+	}
+	var firsts []string
+	for rows.Next() {
+		var subject, first, raw string
+		var packed []byte
+		var storeIndex sql.NullInt32
+		if err := rows.Scan(&subject, &first, &packed, &raw, &storeIndex); err != nil {
+			rows.Close()
+			return err
+		}
+		if !shouldValidateNZBSubject(subject) {
+			continue
+		}
+		if first == "" {
+			ids, err := resolver.file(storeIndex, packed, raw)
+			if err != nil || len(ids) == 0 {
+				continue
+			}
+			first = ids[0]
+		}
+		firsts = append(firsts, first)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// The set's first and last volumes were already checked as the pair.
+	if len(firsts) <= 2 {
+		return nil
+	}
+	interior := firsts[1 : len(firsts)-1]
+	sample := interior
+	if len(interior) > preflightVolumeSampleSize {
+		sample = make([]string, 0, preflightVolumeSampleSize)
+		step := float64(len(interior)) / float64(preflightVolumeSampleSize)
+		for i := 0; i < preflightVolumeSampleSize; i++ {
+			sample = append(sample, interior[int(float64(i)*step)])
+		}
+	}
+	for i, err := range batcher.ExistsMany(ctx, sample) {
+		if !errors.Is(err, nntp.ErrArticleMissing) || nntp.IsArticleMissingUnconfirmed(err) {
+			continue
+		}
+		if !errors.Is(checker.Exists(nntp.WithFreshCheck(ctx), sample[i]), nntp.ErrArticleMissing) {
+			continue
+		}
+		return sanitizedSegmentErr("preflight", "volume sample", err, sample[i])
+	}
+	return nil
 }
 
 // loadNZBInteriorSampleSegments returns up to maxSamples evenly-spaced
@@ -998,7 +1092,8 @@ func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID, virtual
 		return nil
 	}
 	parent := ctx
-	ctx, cancel := context.WithCancel(ctx)
+	// Health checks never run on the playback lane.
+	ctx, cancel := context.WithCancel(stream.WithFetchPriority(ctx, stream.FetchPriorityFrom(ctx, stream.PriorityBackground)))
 	defer cancel()
 	type missing struct {
 		idx int
@@ -1010,37 +1105,55 @@ func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID, virtual
 		first *missing
 		next  int
 	)
+	// Pipelined STAT batches where the fetcher supports them: one round trip
+	// per batch instead of per article (10k articles used to take over a
+	// minute on 4 connections). Single-article checks otherwise.
+	batcher, _ := db.SegmentFetcher.(SegmentBatchChecker)
+	chunk := 1
+	if batcher != nil {
+		chunk = fullSegmentCheckBatch
+	}
+	check := func(from, to int) []error {
+		if batcher != nil {
+			return batcher.ExistsMany(ctx, ids[from:to])
+		}
+		return []error{checker.Exists(ctx, ids[from])}
+	}
 	for w := 0; w < fullSegmentCheckConcurrency; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for ctx.Err() == nil {
 				mu.Lock()
-				i := next
-				next++
+				from := next
+				next += chunk
 				mu.Unlock()
-				if i >= len(ids) {
+				if from >= len(ids) {
 					return
 				}
-				if !errors.Is(checker.Exists(ctx, ids[i]), nntp.ErrArticleMissing) {
-					continue
-				}
-				// Confirm: a throttle-induced false 430 must not blocklist.
-				select {
-				case <-ctx.Done():
+				to := min(from+chunk, len(ids))
+				for k, err := range check(from, to) {
+					i := from + k
+					if !errors.Is(err, nntp.ErrArticleMissing) || nntp.IsArticleMissingUnconfirmed(err) {
+						continue
+					}
+					// Confirm: a throttle-induced false 430 must not blocklist.
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(2 * time.Second):
+					}
+					if !errors.Is(checker.Exists(nntp.WithFreshCheck(ctx), ids[i]), nntp.ErrArticleMissing) {
+						continue
+					}
+					mu.Lock()
+					if first == nil || i < first.idx {
+						first = &missing{idx: i, id: ids[i]}
+					}
+					mu.Unlock()
+					cancel()
 					return
-				case <-time.After(2 * time.Second):
 				}
-				if !errors.Is(checker.Exists(nntp.WithFreshCheck(ctx), ids[i]), nntp.ErrArticleMissing) {
-					continue
-				}
-				mu.Lock()
-				if first == nil || i < first.idx {
-					first = &missing{idx: i, id: ids[i]}
-				}
-				mu.Unlock()
-				cancel()
-				return
 			}
 		}()
 	}
