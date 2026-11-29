@@ -24,6 +24,7 @@ Finds releases, streams them straight from Usenet through a virtual filesystem, 
 - [🗂️ Runtime layout](#️-runtime-layout)
 - [🔧 Configuration](#-configuration)
 - [🧩 Features](#-features)
+- [🤖 AI assistants (MCP)](#-ai-assistants-mcp)
 - [🐳 Docker](#-docker)
 - [🧑‍💻 Development](#‍-development)
 - [🤝 Contributing](#-contributing)
@@ -131,6 +132,32 @@ Key sections:
 - **Notifications** — Discord webhook and generic HTTP webhook on grab/import/failure events
 - **WebDAV server** — built-in WebDAV for rclone to serve as the FUSE backing store
 - **Privacy routing** — route Usenet/indexer traffic direct, through SOCKS5, or through a userspace WireGuard tunnel, per-provider or per-indexer
+- **MCP server** — AI assistants (Claude, Codex, Cursor, …) can search, request and troubleshoot media over the Model Context Protocol
+
+## 🤖 AI assistants (MCP)
+
+Drakkar serves a [Model Context Protocol](https://modelcontextprotocol.io) endpoint (Streamable HTTP) at `/api/mcp`. Create an API token under **Users → API Tokens**; the assistant acts with that user's permissions (admin-only actions return 403 for non-admin tokens). Session cookies are not accepted on this endpoint.
+
+```bash
+# Claude Code
+claude mcp add --transport http drakkar http://drakkar.lan:8080/api/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+```toml
+# Codex: ~/.codex/config.toml  (export DRAKKAR_TOKEN=<token>)
+[mcp_servers.drakkar]
+url = "http://drakkar.lan:8080/api/mcp"
+bearer_token_env_var = "DRAKKAR_TOKEN"
+```
+
+Clients that only launch local (stdio) servers, such as Claude Desktop, can use the `mcp-remote` bridge:
+
+```json
+{ "mcpServers": { "drakkar": { "command": "npx", "args": ["-y", "mcp-remote", "http://drakkar.lan:8080/api/mcp", "--header", "Authorization: Bearer <token>"] } } }
+```
+
+Tools: `get_overview`, `search_library`, `list_library`, `get_library_item`, `list_releases`, `get_grab_history`, `discover_search`, `request_media`, `search_now`, `select_release`, `get_queue`, `queue_item_action`, `list_requests`, `get_health_summary`, `list_streams`, `release_calendar`, plus `list_api_endpoints` and `api_request` for any other REST endpoint. Credential/user management, backup transfer/restore and the event stream are not reachable over MCP.
 
 ## 🐳 Docker
 

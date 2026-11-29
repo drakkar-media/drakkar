@@ -2687,6 +2687,10 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	r.Get("/openapi.json", serveOpenAPISpec)
 	r.Get("/docs", serveScalarDocs)
 
+	// Model Context Protocol endpoint for AI assistants; tools replay REST
+	// calls through this same router (see mcp.go).
+	r.Handle(mcpPath, newMCPHandler(r))
+
 	// Serve the embedded SvelteKit SPA for all non-API routes, with SPA fallback.
 	r.Mount("/", frontend.Handler())
 	return r

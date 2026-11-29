@@ -42,7 +42,19 @@
   let tokenExpiresAt = '';
   let createdToken = '';
 
+  // MCP (Model Context Protocol) endpoint for AI assistants; see internal/api/mcp.go.
+  let mcpUrl = '/api/mcp';
+  $: tokenForSnippet = createdToken || '<token>';
+  $: claudeCodeSnippet = `claude mcp add --transport http drakkar ${mcpUrl} --header "Authorization: Bearer ${tokenForSnippet}"`;
+  $: codexSnippet = `# ~/.codex/config.toml  (export DRAKKAR_TOKEN=${tokenForSnippet})\n[mcp_servers.drakkar]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DRAKKAR_TOKEN"`;
+  $: jsonSnippet = JSON.stringify(
+    { mcpServers: { drakkar: { command: 'npx', args: ['-y', 'mcp-remote', mcpUrl, '--header', `Authorization: Bearer ${tokenForSnippet}`] } } },
+    null,
+    2
+  );
+
   async function load() {
+    mcpUrl = `${window.location.origin}/api/mcp`;
     loading = true;
     try {
       const [nextUsers, nextMe, nextTokens] = await Promise.all([api.listUsers(), api.me(), api.listApiTokens()]);
@@ -231,6 +243,28 @@
       {:else if !loading}
         <div class="mt-3 text-sm text-muted-foreground">No API tokens created yet.</div>
       {/if}
+
+      <details class="mt-4 rounded-2xl border border-border bg-muted/30 p-3.5">
+        <summary class="cursor-pointer text-sm font-bold">Connect an AI assistant (MCP)</summary>
+        <div class="mt-3 grid gap-3 text-sm">
+          <p class="text-muted-foreground">
+            Drakkar serves a Model Context Protocol endpoint at <code>{mcpUrl}</code>. Authenticate with an API token;
+            the assistant gets the same permissions as the token's user.
+          </p>
+          <div>
+            <div class="mb-1 font-semibold">Claude Code</div>
+            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{claudeCodeSnippet}</pre>
+          </div>
+          <div>
+            <div class="mb-1 font-semibold">Codex</div>
+            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{codexSnippet}</pre>
+          </div>
+          <div>
+            <div class="mb-1 font-semibold">Claude Desktop, Cursor and other JSON-configured clients</div>
+            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-background p-2.5 text-xs">{jsonSnippet}</pre>
+          </div>
+        </div>
+      </details>
     </Panel>
   </div>
 
