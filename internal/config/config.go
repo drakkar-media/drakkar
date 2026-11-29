@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -395,10 +396,16 @@ func load(path string, persistMigrations bool) (Settings, error) {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
 	var cfg Settings
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
+	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Settings{}, fmt.Errorf("parse settings: %w", err)
+	}
+	// Unknown keys are logged, not fatal: a settings file written by a newer
+	// version (after a rollback, or restored from a newer backup) used to make
+	// startup fail outright. The keys are dropped on the next save.
+	strict := json.NewDecoder(bytes.NewReader(raw))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(new(Settings)); err != nil && strings.Contains(err.Error(), "unknown field") {
+		slog.Warn("settings: ignoring unknown keys written by a different Drakkar version", "path", path, "detail", err.Error())
 	}
 	hadLegacySABSettings := len(cfg.LegacySABNZBD) > 0
 	cfg.LegacySABNZBD = nil

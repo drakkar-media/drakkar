@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestLoadRejectsUnknownField(t *testing.T) {
+// A file written by a newer version must still load (rollback, or a backup
+// restored from a newer release); unknown keys are only logged.
+func TestLoadIgnoresUnknownField(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(`{
   "database":{"host":"postgres","port":5432,"name":"drakkar","username":"drakkar","password":"secret"},
@@ -21,9 +23,12 @@ func TestLoadRejectsUnknownField(t *testing.T) {
 }`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Load(path)
-	if err == nil || !strings.Contains(err.Error(), "unknown field") {
-		t.Fatalf("expected unknown field error, got %v", err)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("unknown keys must not fail loading: %v", err)
+	}
+	if cfg.Database.Host != "postgres" {
+		t.Fatalf("known fields must still load, got %+v", cfg.Database)
 	}
 }
 
