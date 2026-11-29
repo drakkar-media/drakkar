@@ -30,8 +30,9 @@ func TestNormalizeToISO6391(t *testing.T) {
 	}
 }
 
-func TestDetectSubtitleLanguagesEmptyInput(t *testing.T) {
-	langs, err := DetectSubtitleLanguages(context.Background(), nil)
+func TestProbeContainerEmptyInput(t *testing.T) {
+	probe, err := ProbeContainer(context.Background(), nil)
+	langs := probe.SubtitleLanguages
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -40,17 +41,18 @@ func TestDetectSubtitleLanguagesEmptyInput(t *testing.T) {
 	}
 }
 
-func TestDetectSubtitleLanguagesRealMKV(t *testing.T) {
+func TestProbeContainerRealMKV(t *testing.T) {
 	if _, err := exec.LookPath("ffprobe"); err != nil {
 		t.Skip("ffprobe not installed in this environment -- this is a production-image-only dependency, not a CI/test-runner one")
 	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed -- needed to build the test fixture, not part of DetectSubtitleLanguages itself")
+		t.Skip("ffmpeg not installed -- needed to build the test fixture, not part of ProbeContainer itself")
 	}
 	data := buildFixtureMKV(t)
-	langs, err := DetectSubtitleLanguages(context.Background(), data)
+	probe, err := ProbeContainer(context.Background(), data)
+	langs := probe.SubtitleLanguages
 	if err != nil {
-		t.Fatalf("DetectSubtitleLanguages: %v", err)
+		t.Fatalf("ProbeContainer: %v", err)
 	}
 	if len(langs) != 1 || langs[0] != "en" {
 		t.Fatalf("langs = %v, want [en]", langs)

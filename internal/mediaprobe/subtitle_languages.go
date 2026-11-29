@@ -20,31 +20,6 @@ import (
 // goroutine indefinitely.
 var probeTimeout = 20 * time.Second
 
-// DetectSubtitleLanguages runs ffprobe against data -- a (possibly
-// truncated) prefix of a media container's decoded bytes -- and returns the
-// distinct ISO 639-1 language codes of any subtitle streams it can
-// positively identify. data does not need to be a complete, valid file:
-// ffprobe's Matroska demuxer parses sequentially, and a container's Tracks
-// element (which carries per-stream language tags) normally sits well
-// before the end of the file, so a bounded prefix is usually enough even
-// though duration/full-stream info will be incomplete or missing.
-//
-// A nil result with a nil error means ffprobe ran but found no subtitle
-// streams (or none with a confidently-identifiable language) -- a normal,
-// common outcome. A non-nil error means ffprobe couldn't be run or couldn't
-// parse the prefix at all (missing binary, truncated too early, unsupported
-// container, etc.); callers must treat this exactly the same as "found
-// nothing" for decision-making purposes -- this is a best-effort
-// optimization to avoid redundant subtitle downloads, never a correctness
-// requirement, so a failure here must never block or fail anything else.
-func DetectSubtitleLanguages(ctx context.Context, data []byte) ([]string, error) {
-	result, err := ProbeContainer(ctx, data)
-	if err != nil {
-		return nil, err
-	}
-	return result.SubtitleLanguages, nil
-}
-
 // ContainerProbe is everything Drakkar's best-effort container inspection
 // currently extracts from a single ffprobe run over a media prefix.
 type ContainerProbe struct {
@@ -55,7 +30,7 @@ type ContainerProbe struct {
 	AudioStreams int
 
 	// SubtitleLanguages are the distinct ISO 639-1 codes of embedded
-	// subtitle streams -- see DetectSubtitleLanguages's doc comment.
+	// subtitle streams -- see ProbeContainer's doc comment.
 	SubtitleLanguages []string
 	// DurationSeconds is the container's own declared duration, or 0 if
 	// ffprobe couldn't determine it from the (possibly truncated) prefix.

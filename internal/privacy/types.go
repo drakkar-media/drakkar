@@ -19,16 +19,6 @@ const (
 	ModeWireGuard Mode = "wireguard"
 )
 
-// ValidMode reports whether m is one of the three supported modes.
-func ValidMode(m Mode) bool {
-	switch m {
-	case ModeDirect, ModeSOCKS5, ModeWireGuard:
-		return true
-	default:
-		return false
-	}
-}
-
 // ContextDialer is the shape both the NNTP client and net/http transports
 // consume. Every implementation in this package (Direct/SOCKS5/WireGuard)
 // satisfies it, so callers never need an adapter layer.
@@ -36,10 +26,3 @@ type ContextDialer interface {
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 
-// ContextDialerFunc adapts a plain function to ContextDialer.
-type ContextDialerFunc func(ctx context.Context, network, address string) (net.Conn, error)
-
-// DialContext calls f, satisfying ContextDialer.
-func (f ContextDialerFunc) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	return f(ctx, network, address)
-}

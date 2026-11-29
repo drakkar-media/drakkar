@@ -36,7 +36,7 @@ var decodeCheckTimeout = 30 * time.Second
 //
 // Callers must treat this as a "worth a human look" signal to log/surface,
 // never as grounds to blocklist/reject on its own -- unlike
-// DetectSubtitleLanguages/ProbeContainer, a wrong verdict here has real
+// ProbeContainer, a wrong verdict here has real
 // consequence (a false positive could get a perfectly good release
 // discarded) and hasn't been validated against real corrupt-vs-clean
 // samples the way the RAR5 decryption work was.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/database"
 	"github.com/drakkar-media/drakkar/internal/nzb"
+	"github.com/drakkar-media/drakkar/internal/queue/queuetest"
 )
 
 const sampleNZB = `<?xml version="1.0" encoding="UTF-8"?>
@@ -20,7 +21,7 @@ const sampleNZB = `<?xml version="1.0" encoding="UTF-8"?>
 </nzb>`
 
 func TestServiceImportAndCancel(t *testing.T) {
-	repo := NewMemoryRepository()
+	repo := queuetest.NewMemoryRepository()
 	service := NewService(repo, nzbImporter(t))
 
 	item, err := service.ImportNZB(context.Background(), "Dune.nzb", strings.NewReader(sampleNZB))
@@ -39,15 +40,6 @@ func TestServiceImportAndCancel(t *testing.T) {
 	}
 	if items[0].State != database.QueueFailed || items[0].FailureReason != "cancelled" {
 		t.Fatalf("unexpected cancel result %+v", items[0])
-	}
-}
-
-func TestDetectUploadName(t *testing.T) {
-	if got := DetectUploadName("test.nzb", ""); got != "test.nzb" {
-		t.Fatalf("got %s", got)
-	}
-	if got := DetectUploadName("", `attachment; filename="other.nzb"`); got != "other.nzb" {
-		t.Fatalf("got %s", got)
 	}
 }
 

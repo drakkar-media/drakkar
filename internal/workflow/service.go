@@ -440,15 +440,13 @@ type QueueManageResult struct {
 const pendingQueueBatchSize = 250
 
 const (
-	// defaultInlineFallbackDepth, busyInlineFallbackDepth, and
-	// fastLaneInlineFallbackDepth bound how many levels of the recursive
+	// defaultInlineFallbackDepth and busyInlineFallbackDepth bound how many levels of the recursive
 	// candidate-promotion fallback chain run inline/synchronously before
 	// deferring the rest to the next queue pass; busyQueueDepthThreshold is
 	// the backlog size past which the shallower "busy" depth applies instead
 	// of the default. See maxInlineFallbackDepth.
 	defaultInlineFallbackDepth   = 3
 	busyInlineFallbackDepth      = 1
-	fastLaneInlineFallbackDepth  = 3
 	busyQueueDepthThreshold      = 150
 	selectedURLCooldown          = 5 * time.Minute
 	defaultSearchRequestCooldown = 20 * time.Minute
@@ -492,12 +490,6 @@ type searchAttemptRecord struct {
 	outcome   string
 	queryText string
 }
-
-// completionFastLaneKey marks a context so a submitted download job is given
-// fast-lane priority (see withCompletionFastLane). Used by callers that just
-// completed a related step of the same user-facing operation and should not
-// be re-queued behind unrelated background traffic.
-type completionFastLaneKey struct{}
 
 // asyncDownloadKey marks a context as HTTP-initiated: fetchAndImportSelectedRelease
 // submits the job and returns immediately, keeping HTTP handlers responsive regardless
@@ -2250,17 +2242,6 @@ func searchCandidateOutcome(candidates []database.SearchCandidateRecord, selecte
 	return "rejected_only"
 }
 
-// withCompletionFastLane returns ctx marked so a subsequent download-job
-// submission is treated as priority 0 (see fetchAndImportSelectedRelease).
-func withCompletionFastLane(ctx context.Context) context.Context {
-	return context.WithValue(ctx, completionFastLaneKey{}, true)
-}
-
-func isCompletionFastLane(ctx context.Context) bool {
-	value, _ := ctx.Value(completionFastLaneKey{}).(bool)
-	return value
-}
-
 type forceSearchKey struct{}
 
 // withForceSearch marks a context so shouldSkipSearchRequest never applies the
@@ -3283,7 +3264,7 @@ func isRetryableSeerrSyncFailure(err error) bool {
 // release into a downloaded, imported, published queue item. When the
 // download dispatcher has active workers, the job is submitted to it and
 // this method either blocks for the result (synchronous callers) or returns
-// immediately (context marked via WithAsyncDownload/isCompletionFastLane, in
+// immediately (context marked via WithAsyncDownload, in
 // which case the result is drained in the background so the worker is never
 // blocked). When no workers are running (e.g. unit tests), the fetch/import/
 // publish steps run inline. Returns (nil, nil) when the job was already
@@ -3301,7 +3282,7 @@ func (s *Service) fetchAndImportSelectedRelease(ctx context.Context, selectedRel
 	}
 	// Priority 0 (fast-lane) for user-triggered and HTTP-initiated downloads.
 	priority := 1
-	if isCompletionFastLane(ctx) || isAsyncDownload(ctx) {
+	if isAsyncDownload(ctx) {
 		priority = 0
 	}
 	// HTTP-initiated downloads use a detached context so the download survives
@@ -4531,9 +4512,6 @@ func cleanupCtx(ctx context.Context) context.Context {
 func (s *Service) maxInlineFallbackDepth(ctx context.Context) int {
 	if s == nil {
 		return defaultInlineFallbackDepth
-	}
-	if isCompletionFastLane(ctx) {
-		return fastLaneInlineFallbackDepth
 	}
 	if s.repo != nil {
 		if backlog, err := s.repo.CountActiveSearchBacklog(ctx); err == nil && backlog >= busyQueueDepthThreshold {

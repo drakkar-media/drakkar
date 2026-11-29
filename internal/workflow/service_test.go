@@ -2465,13 +2465,6 @@ func TestMaxInlineFallbackDepthUsesDefaultWhenQueueSmall(t *testing.T) {
 	}
 }
 
-func TestMaxInlineFallbackDepthUsesFastLaneOverride(t *testing.T) {
-	service := NewService(&repoStub{backlog: busyQueueDepthThreshold + 50}, seerrStub{}, hydraStub{})
-	if got := service.maxInlineFallbackDepth(withCompletionFastLane(context.Background())); got != fastLaneInlineFallbackDepth {
-		t.Fatalf("expected fast-lane depth %d, got %d", fastLaneInlineFallbackDepth, got)
-	}
-}
-
 func TestSearchPendingLibrary(t *testing.T) {
 	// Item 42 and 43 must resolve to genuinely different releases/URLs here —
 	// recentlyDispatchedURL's cooldown (see fetchIndexAndRelease) is keyed

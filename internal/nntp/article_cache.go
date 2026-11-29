@@ -361,10 +361,6 @@ func (s *CachedFallbackSource) MissingCount() int {
 	return len(s.missing)
 }
 
-func errArticleNotFound(messageID string) error {
-	return articleNotFoundError(messageID)
-}
-
 // cachedMissError returns the error for a missing-cache hit: a confirmed
 // miss is indistinguishable from a fresh 430 (ErrArticleMissing), a
 // provisional one is ErrArticleMissingUnconfirmed so permanent-vs-transient

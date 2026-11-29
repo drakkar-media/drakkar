@@ -33,7 +33,7 @@ func (s *statOnlySource) Stat(ctx context.Context, messageID string) error {
 // TestArticleNotFoundErrorIsErrArticleMissing guards a gap found in the
 // 2026-07-19 production incident investigation: a cache HIT for an
 // already-confirmed-missing article (served by CachedFallbackSource.Stat/
-// BodyPriority via errArticleNotFound, once the miss is cached) must still
+// BodyPriority via cachedMissError, once the miss is cached) must still
 // be recognized by errors.Is(err, ErrArticleMissing) exactly like a fresh
 // 430 STAT response would be. Without this, callers that re-classify an
 // error to decide "is this permanent" (e.g.
@@ -43,12 +43,12 @@ func (s *statOnlySource) Stat(ctx context.Context, messageID string) error {
 // transient -- causing the exact same segments to be retried forever,
 // every 15-minute health-check pass, instead of being marked done once.
 func TestArticleNotFoundErrorIsErrArticleMissing(t *testing.T) {
-	err := errArticleNotFound("<msg1>")
+	err := cachedMissError("<msg1>", true)
 	if !errors.Is(err, ErrArticleMissing) {
-		t.Fatal("expected errArticleNotFound's cached-miss error to satisfy errors.Is(err, ErrArticleMissing)")
+		t.Fatal("expected a confirmed cached-miss error to satisfy errors.Is(err, ErrArticleMissing)")
 	}
 	if errors.Is(err, ErrProviderCircuitOpen) {
-		t.Fatal("expected errArticleNotFound not to falsely match an unrelated sentinel")
+		t.Fatal("expected a confirmed cached miss not to falsely match an unrelated sentinel")
 	}
 }
 

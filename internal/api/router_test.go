@@ -24,6 +24,7 @@ import (
 	"github.com/drakkar-media/drakkar/internal/privacy"
 	"github.com/drakkar-media/drakkar/internal/probe"
 	"github.com/drakkar-media/drakkar/internal/queue"
+	"github.com/drakkar-media/drakkar/internal/queue/queuetest"
 	intsub "github.com/drakkar-media/drakkar/internal/subtitles"
 	"github.com/drakkar-media/drakkar/internal/workflow"
 )
@@ -516,7 +517,7 @@ const sampleNZB = `<?xml version="1.0" encoding="UTF-8"?>
 </nzb>`
 
 func TestImportNZBEndpoint(t *testing.T) {
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	router := Router(statusStub{}, queueSvc, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/nzbs/import", strings.NewReader(sampleNZB))
@@ -537,7 +538,7 @@ func TestImportNZBEndpoint(t *testing.T) {
 }
 
 func TestImportNZBEndpointReturns413AtImporterLimit(t *testing.T) {
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 4))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 4))
 	router := Router(statusStub{}, queueSvc, nil, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/nzbs/import", strings.NewReader("12345"))
 	rec := httptest.NewRecorder()
@@ -564,7 +565,7 @@ func TestImportURLEndpointSkipsRecentlyDispatchedURL(t *testing.T) {
 	defer remote.Close()
 
 	var claimedURL string
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	workflowSvc := workflowStub{claimURL: func(rawURL string) bool {
 		claimedURL = rawURL
 		return true // already dispatched -- caller must not fetch
@@ -597,7 +598,7 @@ func TestImportURLEndpointSkipsRecentlyDispatchedURL(t *testing.T) {
 // "recently added, skipping duplicate fetch" short-circuit.
 func TestImportURLEndpointClaimsURLBeforeFetching(t *testing.T) {
 	var claimedURL string
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	workflowSvc := workflowStub{claimURL: func(rawURL string) bool {
 		claimedURL = rawURL
 		return false // not already claimed -- caller may proceed to fetch
@@ -632,7 +633,7 @@ func (s *subtitleStub) ListLibraryState(ctx context.Context, filter database.Sub
 }
 
 func TestQueueEndpointIncludesWorkQueueStatus(t *testing.T) {
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	workflowSvc := workflowStub{workQueue: workflow.WorkQueueStatus{Paused: true, Depth: 7}}
 	router := Router(statusStub{}, queueSvc, workflowSvc, nil, nil, nil, nil, nil, nil, nil, NewEventBroker(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
@@ -674,7 +675,7 @@ func TestQueuePauseResumeEndpoints(t *testing.T) {
 }
 
 func TestLibraryEndpoints(t *testing.T) {
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	item, err := queueSvc.ImportNZB(context.Background(), "dune.nzb", strings.NewReader(sampleNZB))
 	if err != nil {
 		t.Fatal(err)
@@ -759,7 +760,7 @@ func TestStatusFromConfigIncludesIntegrationReadiness(t *testing.T) {
 }
 
 func TestWorkflowEndpoints(t *testing.T) {
-	queueSvc := queue.NewService(queue.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
+	queueSvc := queue.NewService(queuetest.NewMemoryRepository(), nzb.NewImporter(t.TempDir(), 1024*1024))
 	workflowSvc := workflowStub{
 		requests:   []database.MediaRequestSummary{{ID: 1, ExternalID: "123", RequestType: "movie", Title: "Dune", MediaType: "movie"}},
 		sync:       workflow.SyncResult{Seen: 2, Created: 1},
