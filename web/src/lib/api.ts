@@ -530,9 +530,44 @@ export const api = {
   setupStatus: () => request<{ required: boolean }>('/api/setup/status'),
 };
 
+type EventListener = (event?: BackgroundTaskEvent) => void;
+
+const eventListeners = new Set<EventListener>();
+let eventSource: EventSource | null = null;
+let eventRetry: ReturnType<typeof setTimeout> | null = null;
+
+function dispatchEvent(raw: string) {
+  let parsed: BackgroundTaskEvent | undefined;
+  try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
+  for (const listener of [...eventListeners]) {
+    try { listener(parsed); } catch (err) { console.error('event listener failed', err); }
+  }
+}
+
+function openEventSource() {
+  if (eventSource || eventListeners.size === 0) return;
+  const source = new EventSource(eventsURL());
+  eventSource = source;
+  source.addEventListener('message', (e) => dispatchEvent(e.data as string));
+  source.onerror = () => {
+    // EventSource retries transient drops itself; once it gives up (CLOSED,
+    // e.g. a 401 after the session expired or a backend restart), reopen
+    // after a pause while anyone is still subscribed.
+    if (source.readyState !== EventSource.CLOSED) return;
+    source.close();
+    if (eventSource === source) eventSource = null;
+    if (eventListeners.size > 0 && !eventRetry) {
+      eventRetry = setTimeout(() => { eventRetry = null; openEventSource(); }, 5000);
+    }
+  };
+}
+
 /**
- * Opens the shared SSE connection (`/api/events`) and invokes `onMessage`
- * for each background task event.
+ * Subscribes to the shared SSE connection (`/api/events`): one
+ * reference-counted EventSource per tab, however many components listen.
+ * Each subscriber used to open its own connection, so a details page plus
+ * its subtitle panel held two, and a few tabs exhausted the browser's
+ * ~6-connections-per-origin limit, stalling ordinary API requests.
  *
  * A no-op on the server (SSR): `EventSource` is browser-only. Malformed
  * event payloads call `onMessage` with no argument rather than throwing, so
@@ -540,17 +575,23 @@ export const api = {
  *
  * @param onMessage - Called with the parsed event, or `undefined` if the
  * payload failed to parse.
- * @returns A function that closes the connection. Callers must invoke it on
- * teardown (e.g. component unmount) to avoid leaking the connection.
+ * @returns An unsubscribe function. Callers must invoke it on teardown
+ * (e.g. component unmount); the connection closes with the last subscriber.
  */
-export function subscribeEvents(onMessage: (event?: BackgroundTaskEvent) => void): () => void {
+export function subscribeEvents(onMessage: EventListener): () => void {
   if (!browser) {
     return () => {};
   }
-  const source = new EventSource(eventsURL());
-  source.addEventListener('message', (e) => {
-    try { onMessage(JSON.parse(e.data as string)); } catch { onMessage(); }
-  });
-  source.onerror = () => {};
-  return () => source.close();
+  eventListeners.add(onMessage);
+  openEventSource();
+  return () => {
+    eventListeners.delete(onMessage);
+    if (eventListeners.size > 0) return;
+    eventSource?.close();
+    eventSource = null;
+    if (eventRetry) {
+      clearTimeout(eventRetry);
+      eventRetry = null;
+    }
+  };
 }

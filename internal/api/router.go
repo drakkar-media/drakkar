@@ -378,9 +378,11 @@ func NewEventBroker() *EventBroker {
 }
 
 // Publish encodes event as JSON and delivers it to every currently
-// connected SSE client. Delivery is best-effort: a client whose buffered
-// channel is full is skipped rather than blocking the publisher. Safe to
-// call on a nil broker.
+// connected SSE client. Delivery is best-effort and never blocks the
+// publisher: for a client whose buffer is full, the OLDEST queued event is
+// dropped to make room, since the newest event reflects the current state
+// (it used to drop the newest, leaving a slow client acting on stale
+// events). Safe to call on a nil broker.
 func (b *EventBroker) Publish(event map[string]any) {
 	if b == nil {
 		return
@@ -389,6 +391,15 @@ func (b *EventBroker) Publish(event map[string]any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for ch := range b.clients {
+		select {
+		case ch <- raw:
+			continue
+		default:
+		}
+		select {
+		case <-ch:
+		default:
+		}
 		select {
 		case ch <- raw:
 		default:
@@ -2776,7 +2787,7 @@ func (b *EventBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers.Set("Cache-Control", "no-cache")
 	headers.Set("Connection", "keep-alive")
 
-	ch := make(chan []byte, 16)
+	ch := make(chan []byte, 64)
 	b.mu.Lock()
 	b.clients[ch] = struct{}{}
 	b.mu.Unlock()

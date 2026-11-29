@@ -1528,3 +1528,16 @@ func TestOrdinaryUserRoutesNotAdminGated(t *testing.T) {
 		}
 	}
 }
+
+func TestEventBrokerDropsOldestWhenClientIsFull(t *testing.T) {
+	b := NewEventBroker()
+	ch := make(chan []byte, 2)
+	b.clients[ch] = struct{}{}
+	for i := 0; i < 3; i++ {
+		b.Publish(map[string]any{"n": i})
+	}
+	first, second := string(<-ch), string(<-ch)
+	if first != `{"n":1}` || second != `{"n":2}` {
+		t.Fatalf("expected the two newest events, got %s %s", first, second)
+	}
+}
