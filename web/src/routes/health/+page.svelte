@@ -305,7 +305,7 @@
   {/if}
 
   <Panel title="Symlink Health" subtitle="Broken and unchecked entries float to top.">
-    <div slot="actions" class="flex items-center gap-2.5">
+    <div slot="actions" class="flex flex-wrap items-center gap-2.5">
       <div class="flex gap-0.5 rounded-lg bg-muted p-0.75">
         <button class="rounded-md px-3 py-1 text-xs font-medium transition-colors {filter === 'all' ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:text-foreground'}" on:click={() => setFilter('all')}>All</button>
         <button

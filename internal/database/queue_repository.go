@@ -283,7 +283,7 @@ func (db *DB) ListQueue(ctx context.Context) ([]QueueSnapshot, error) {
 				when 'failed' then 8
 				else 9
 			end asc,
-			q.updated_at desc,
+			coalesce(q.finished_at, q.updated_at) desc,
 			q.id desc`)
 	if err != nil {
 		return nil, err

@@ -402,7 +402,8 @@ func load(path string, persistMigrations bool) (Settings, error) {
 	}
 	// Unknown keys are logged, not fatal: a settings file written by a newer
 	// version (after a rollback, or restored from a newer backup) used to make
-	// startup fail outright. The keys are dropped on the next save.
+	// startup fail outright. The keys are dropped whenever the file is next
+	// written.
 	cleaned, hadRetiredKeys := stripRetiredKeys(raw)
 	strict := json.NewDecoder(bytes.NewReader(cleaned))
 	strict.DisallowUnknownFields()
@@ -416,8 +417,10 @@ func load(path string, persistMigrations bool) (Settings, error) {
 		return Settings{}, err
 	}
 	if (hadLegacySABSettings || hadRetiredKeys) && persistMigrations {
+		// Best effort: the loaded settings are valid either way, and a
+		// read-only settings file must not stop startup.
 		if err := Save(path, cfg); err != nil {
-			return Settings{}, fmt.Errorf("remove deprecated settings: %w", err)
+			slog.Warn("settings: could not rewrite file without deprecated keys", "path", path, "err", err)
 		}
 	}
 	return cfg, nil

@@ -891,6 +891,9 @@ const (
 	// show are folded into one card.
 	recentlyAddedCards    = 40
 	recentlyAddedScanRows = 400
+	// recentlyAddedEpisodeWindow bounds which earlier episodes of a show
+	// count towards its "N new episodes" card.
+	recentlyAddedEpisodeWindow = 7 * 24 * time.Hour
 )
 
 func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
@@ -1011,13 +1014,16 @@ func (s *Service) recentlyAdded(ctx context.Context) ([]MediaCard, error) {
 		}
 		seen[item.ID] = struct{}{}
 		// One card per show: later (older) episodes of a show already on
-		// the rail only raise that card's count.
+		// the rail only raise that card's count, and only when they arrived
+		// within a week of the card's episode (older ones are not "new").
 		if item.TVShowID != 0 {
 			if idx, ok := showCard[item.TVShowID]; ok {
-				if out[idx].NewEpisodes == 0 {
-					out[idx].NewEpisodes = 1
+				if out[idx].RequestedAt.Sub(createdAt) <= recentlyAddedEpisodeWindow {
+					if out[idx].NewEpisodes == 0 {
+						out[idx].NewEpisodes = 1
+					}
+					out[idx].NewEpisodes++
 				}
-				out[idx].NewEpisodes++
 				continue
 			}
 		}

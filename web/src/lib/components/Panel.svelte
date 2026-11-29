@@ -13,8 +13,8 @@
 
 <section class:wide class="min-w-0 rounded-xl bg-card ring-1 ring-foreground/10">
   {#if title || subtitle}
-    <header class="flex items-start justify-between gap-3 pt-[18px] px-5 pb-3.5 border-b border-border">
-      <div>
+    <header class="flex flex-wrap items-start justify-between gap-3 pt-[18px] px-5 pb-3.5 border-b border-border">
+      <div class="min-w-0">
         {#if title}<h2 class="m-0 text-lg leading-[1.1]">{title}</h2>{/if}
         {#if subtitle}<p class="mt-1.5 mb-0 text-[13px] text-muted-foreground">{subtitle}</p>{/if}
       </div>

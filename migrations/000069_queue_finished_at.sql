@@ -32,5 +32,5 @@ set finished_at = coalesce(
 where q.state in ('available', 'degraded', 'failed') and q.finished_at is null;
 
 create index if not exists idx_queue_items_finished_at
-  on queue_items (finished_at desc, id desc)
+  on queue_items (finished_at desc nulls last, id desc)
   where state in ('available', 'failed');
