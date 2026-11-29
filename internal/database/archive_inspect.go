@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/drakkar-media/drakkar/internal/nntp"
 	"github.com/drakkar-media/drakkar/internal/observability"
 	"github.com/drakkar-media/drakkar/internal/par2"
 	"github.com/drakkar-media/drakkar/internal/rarcrypto"
@@ -332,12 +333,8 @@ func normalizeArchiveFetchError(err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if strings.Contains(msg, "article missing") ||
-		strings.Contains(msg, "article not found") ||
-		strings.Contains(msg, "status 430") ||
-		strings.Contains(msg, " 430") {
-		return fmt.Errorf("%w: %v", errNNTPArticleUnavailable, err)
+	if nntp.IsArticleMissing(err) {
+		return fmt.Errorf("%w: %w", errNNTPArticleUnavailable, err)
 	}
 	return err
 }

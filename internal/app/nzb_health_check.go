@@ -15,6 +15,7 @@ import (
 	"github.com/drakkar-media/drakkar/internal/library"
 	"github.com/drakkar-media/drakkar/internal/maintenance"
 	"github.com/drakkar-media/drakkar/internal/mediaprobe"
+	"github.com/drakkar-media/drakkar/internal/nntp"
 	"github.com/drakkar-media/drakkar/internal/stream"
 	"github.com/drakkar-media/drakkar/internal/workflow"
 	"github.com/rs/zerolog"
@@ -160,7 +161,12 @@ func isTransientHealthCheckErr(err error) bool {
 		return true
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "status 430") {
+	// A cached miss that was never independently confirmed is not proof the
+	// article is gone (see nntp.CachedFallbackSource): retry it later.
+	if nntp.IsArticleMissingUnconfirmed(err) {
+		return true
+	}
+	if nntp.IsArticleMissing(err) {
 		return false
 	}
 	// FetchRangeInfoPriority's yEnc-position sanity check (internal/nntp/fetcher.go):

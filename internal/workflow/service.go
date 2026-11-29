@@ -30,6 +30,7 @@ import (
 	"github.com/drakkar-media/drakkar/internal/hydra"
 	"github.com/drakkar-media/drakkar/internal/library"
 	"github.com/drakkar-media/drakkar/internal/metrics"
+	"github.com/drakkar-media/drakkar/internal/nntp"
 	"github.com/drakkar-media/drakkar/internal/nzb"
 	"github.com/drakkar-media/drakkar/internal/observability"
 	"github.com/drakkar-media/drakkar/internal/policy"
@@ -912,8 +913,7 @@ func (s *Service) ValidatePublishedArticles(ctx context.Context) (int, error) {
 		if checkErr == nil {
 			continue
 		}
-		msg := strings.ToLower(checkErr.Error())
-		if !strings.Contains(msg, "430") && !strings.Contains(msg, "article not found") && !strings.Contains(msg, "article missing") {
+		if !nntp.IsArticleMissing(checkErr) || nntp.IsArticleMissingUnconfirmed(checkErr) {
 			continue
 		}
 		s.logger.Warn().Int64("libraryItemId", seg.LibraryItemID).Str("msgID", seg.FirstMsgID).Err(checkErr).Msg("article health check: first segment unavailable — blocklisting release")
@@ -3725,13 +3725,10 @@ func shouldIgnoreEarlyPreflightFailure(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	if strings.Contains(msg, "article missing") ||
-		strings.Contains(msg, "article not found") ||
-		strings.Contains(msg, "status 430") ||
-		strings.Contains(msg, "status 423") {
+	if nntp.IsArticleMissing(err) {
 		return false
 	}
+	msg := strings.ToLower(strings.TrimSpace(err.Error()))
 	return strings.Contains(msg, "i/o timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
 		strings.Contains(msg, "connection reset") ||
@@ -3750,10 +3747,7 @@ func shouldIgnorePreflightFailure(err error) bool {
 	if !strings.HasPrefix(msg, "preflight:") {
 		return false
 	}
-	if strings.Contains(msg, "article missing") ||
-		strings.Contains(msg, "article not found") ||
-		strings.Contains(msg, "status 430") ||
-		strings.Contains(msg, "status 423") {
+	if nntp.IsArticleMissing(err) {
 		return false
 	}
 	return strings.Contains(msg, "i/o timeout") ||

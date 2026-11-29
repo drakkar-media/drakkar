@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/database"
+	"github.com/drakkar-media/drakkar/internal/nntp"
 	"github.com/drakkar-media/drakkar/internal/stream"
 	"golang.org/x/net/webdav"
 	"golang.org/x/sync/singleflight"
@@ -71,8 +72,7 @@ func reportReadFailure(virtualFileID int64, err error) {
 	if hook == nil || virtualFileID <= 0 || errors.Is(err, context.Canceled) {
 		return
 	}
-	msg := err.Error()
-	if strings.Contains(msg, "article not found") || strings.Contains(msg, "status 430") || strings.Contains(msg, "article missing") {
+	if nntp.IsArticleMissing(err) {
 		(*hook)(virtualFileID, err)
 	}
 }
