@@ -85,7 +85,7 @@ func (i *Importer) Import(ctx context.Context, sink ImportSink, fileName string,
 	if written > i.maxUploadBytes {
 		return database.QueueSnapshot{}, ErrUploadTooLarge
 	}
-	return i.importFromOpenFile(ctx, sink, sanitizeFileName(fileName), stageFile, hasher)
+	return i.importFromOpenFile(ctx, sink, fileName, stageFile, hasher)
 }
 
 // MaxUploadBytes returns the configured maximum accepted upload size, in
@@ -122,12 +122,15 @@ func (i *Importer) ImportPath(ctx context.Context, sink ImportSink, fileName, pa
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return database.QueueSnapshot{}, err
 	}
-	return i.importFromOpenFile(ctx, sink, sanitizeFileName(fileName), file, hasher)
+	return i.importFromOpenFile(ctx, sink, fileName, file, hasher)
 }
 
 // importFromOpenFile is the shared tail end of Import and ImportPath: it
 // parses an already-open, already-hashed NZB file and persists it via sink.
-func (i *Importer) importFromOpenFile(ctx context.Context, sink ImportSink, fileName string, file *os.File, hasher hash.Hash) (database.QueueSnapshot, error) {
+//
+// rawFileName is the name as supplied, before sanitizing, so a
+// "/password:x" convention in it survives long enough to be read.
+func (i *Importer) importFromOpenFile(ctx context.Context, sink ImportSink, rawFileName string, file *os.File, hasher hash.Hash) (database.QueueSnapshot, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return database.QueueSnapshot{}, err
 	}
@@ -147,14 +150,17 @@ func (i *Importer) importFromOpenFile(ctx context.Context, sink ImportSink, file
 	}
 	files := importedFiles(document)
 
+	// This path used to omit ArchivePassword entirely, so manual and
+	// path imports of password-protected releases could never be opened.
 	queueItem, err := sink.CreateImportedNZB(ctx, database.ImportedNZB{
-		FileName:       sanitizeFileName(fileName),
-		XML:            raw,
-		IdempotencyKey: "manual-nzb:" + hex.EncodeToString(hasher.Sum(nil)),
-		FileCount:      len(document.Files),
-		SegmentCount:   countSegments(document),
-		Files:          files,
-		Archives:       archive.DetectImportedArchives(files),
+		FileName:        sanitizeFileName(StripPasswordFromName(rawFileName)),
+		XML:             raw,
+		IdempotencyKey:  "manual-nzb:" + hex.EncodeToString(hasher.Sum(nil)),
+		FileCount:       len(document.Files),
+		SegmentCount:    countSegments(document),
+		Files:           files,
+		Archives:        archive.DetectImportedArchives(files),
+		ArchivePassword: document.ArchivePassword(rawFileName),
 	})
 	if err != nil {
 		return database.QueueSnapshot{}, err
@@ -177,7 +183,7 @@ func BuildImportedNZB(fileName string, raw []byte, idempotencyKey string, extern
 	}
 	files := importedFiles(document)
 	return database.ImportedNZB{
-		FileName:        sanitizeFileName(fileName),
+		FileName:        sanitizeFileName(StripPasswordFromName(fileName)),
 		XML:             raw,
 		ExternalURL:     externalURL,
 		IdempotencyKey:  idempotencyKey,
@@ -185,7 +191,7 @@ func BuildImportedNZB(fileName string, raw []byte, idempotencyKey string, extern
 		SegmentCount:    countSegments(document),
 		Files:           files,
 		Archives:        archive.DetectImportedArchives(files),
-		ArchivePassword: document.Password(),
+		ArchivePassword: document.ArchivePassword(fileName),
 	}, nil
 }
 

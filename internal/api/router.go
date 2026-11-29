@@ -822,7 +822,8 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	})
 	r.Post("/api/nzbs/import-url", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			URL string `json:"url"`
+			URL      string `json:"url"`
+			Password string `json:"password"`
 		}
 		if err := decodeJSONBody(r, &body); err != nil {
 			if isRequestBodyTooLarge(err) {
@@ -854,6 +855,10 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		fileName := path.Base(body.URL)
 		if fileName == "" || fileName == "." {
 			fileName = "import.nzb"
+		}
+		if fileName, err = nzb.NameWithPassword(fileName, body.Password); err != nil {
+			respondError(w, http.StatusBadRequest, err)
+			return
 		}
 		item, err := queue.ImportNZB(r.Context(), fileName, bytes.NewReader(content))
 		if err != nil {
@@ -3100,7 +3105,10 @@ func importNZBRequest(r *http.Request, queue QueueService) (database.QueueSnapsh
 	if isMultipartRequest(r) {
 		return importMultipartNZB(r, queue)
 	}
-	fileName := nzb.ImportRawBodyName(r.Header.Get("Content-Disposition"))
+	fileName, err := nzb.NameWithPassword(nzb.ImportRawBodyName(r.Header.Get("Content-Disposition")), r.URL.Query().Get("password"))
+	if err != nil {
+		return database.QueueSnapshot{}, err
+	}
 	return queue.ImportNZB(r.Context(), fileName, r.Body)
 }
 
@@ -3116,7 +3124,11 @@ func importMultipartNZB(r *http.Request, queue QueueService) (database.QueueSnap
 		return database.QueueSnapshot{}, err
 	}
 	defer file.Close()
-	return queue.ImportNZB(r.Context(), multipartFileName(header), file)
+	fileName, err := nzb.NameWithPassword(multipartFileName(header), r.FormValue("password"))
+	if err != nil {
+		return database.QueueSnapshot{}, err
+	}
+	return queue.ImportNZB(r.Context(), fileName, file)
 }
 
 // multipartFileName resolves the uploaded file's name, falling back to a

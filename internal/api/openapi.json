@@ -2921,6 +2921,10 @@
                   "file": {
                     "type": "string",
                     "format": "binary"
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "Optional archive password (must not contain { or }). Passwords in the NZB meta or as {{password}} in its name are detected automatically."
                   }
                 }
               }
@@ -2953,6 +2957,10 @@
                   "url": {
                     "type": "string",
                     "format": "uri"
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "Optional archive password (must not contain { or }). Passwords in the NZB meta or as {{password}} in its name are detected automatically."
                   }
                 }
               }

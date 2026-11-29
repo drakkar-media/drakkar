@@ -1,10 +1,12 @@
 package nzb
 
 import (
+	"errors"
 	"bytes"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -51,11 +53,78 @@ func (m NZBMeta) value() string {
 // perfectly consistent about it.
 func (d *Document) Password() string {
 	for _, m := range d.Head.Meta {
-		if strings.EqualFold(strings.TrimSpace(m.Type), "password") {
-			return m.value()
+		switch strings.ToLower(strings.TrimSpace(m.Type)) {
+		case "password", "pass", "pwd":
+			if v := m.value(); v != "" {
+				return v
+			}
 		}
 	}
 	return ""
+}
+
+var (
+	// passwordBracesRe is the SABnzbd/NZBGet "name{{password}}.nzb" form.
+	passwordBracesRe = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
+	// passwordSlashRe is the "name /password:xyz" and "/pwd=xyz" form.
+	passwordSlashRe = regexp.MustCompile(`(?i)/(?:password|pwd)[:=]\s*([^\s/]+)`)
+)
+
+// ArchivePassword resolves the archive password for this NZB, in order:
+// <head> meta (password/pass/pwd), then the {{pw}} or /password:pw
+// conventions in the NZB's own file name (pass the raw name, before any
+// path sanitizing -- the slash form would otherwise be cut off), then the
+// same conventions in a file subject.
+func (d *Document) ArchivePassword(rawFileName string) string {
+	if pw := d.Password(); pw != "" {
+		return pw
+	}
+	if pw := passwordFromName(rawFileName); pw != "" {
+		return pw
+	}
+	for _, f := range d.Files {
+		if pw := passwordFromName(f.Subject); pw != "" {
+			return pw
+		}
+	}
+	return ""
+}
+
+func passwordFromName(name string) string {
+	for _, re := range []*regexp.Regexp{passwordBracesRe, passwordSlashRe} {
+		if m := re.FindStringSubmatch(name); len(m) > 1 {
+			if pw := strings.TrimSpace(m[1]); pw != "" {
+				return pw
+			}
+		}
+	}
+	return ""
+}
+
+// ErrInvalidPassword is returned for a password that cannot be carried in
+// the {{password}} name convention.
+var ErrInvalidPassword = errors.New("archive password must not contain { or }")
+
+// NameWithPassword attaches a user-supplied archive password to an NZB name
+// using the {{password}} convention ArchivePassword reads, so every import
+// path (upload, URL, SABnzbd) carries it the same way.
+func NameWithPassword(name, password string) (string, error) {
+	password = strings.TrimSpace(password)
+	if password == "" {
+		return name, nil
+	}
+	if strings.ContainsAny(password, "{}") {
+		return "", ErrInvalidPassword
+	}
+	return StripPasswordFromName(name) + "{{" + password + "}}", nil
+}
+
+// StripPasswordFromName removes a {{password}} or /password:x suffix from
+// an NZB name so the password never shows up as part of the release name.
+func StripPasswordFromName(name string) string {
+	name = passwordBracesRe.ReplaceAllString(name, "")
+	name = passwordSlashRe.ReplaceAllString(name, "")
+	return strings.TrimSpace(name)
 }
 
 // NZBFile is a single <file> entry in an NZB document: one posted file

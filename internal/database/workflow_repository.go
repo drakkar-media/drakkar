@@ -2413,12 +2413,13 @@ func (db *DB) GetStoredNZBDocument(ctx context.Context, selectedReleaseID int64)
 			selected_release_id,
 			coalesce(file_name, ''),
 			coalesce(external_url, ''),
-			xml
+			xml,
+			coalesce(archive_password, '')
 		from nzb_documents
 		where selected_release_id = $1
 		order by id desc
 		limit 1`, selectedReleaseID,
-	).Scan(&item.SelectedReleaseID, &item.FileName, &item.ExternalURL, &item.XML)
+	).Scan(&item.SelectedReleaseID, &item.FileName, &item.ExternalURL, &item.XML, &item.ArchivePassword)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return StoredNZBDocument{}, fmt.Errorf("selected release %d has no stored nzb document", selectedReleaseID)

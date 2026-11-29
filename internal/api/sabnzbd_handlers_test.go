@@ -312,7 +312,7 @@ func TestSABAPIUploadLimitReturns413(t *testing.T) {
 }
 
 // Sonarr/Radarr confirm old downloads by nzo_id; the IDs must reach the
-// query instead of filtering one page of the newest rows (AltMount #543).
+// query instead of filtering one page of the newest rows.
 func TestSABHistoryPassesNzoIDsToQuery(t *testing.T) {
 	repo := &sabAuthRepository{effects: &sabAuthEffects{}}
 	h := &sabHandler{enabled: true, authenticateToken: sabTestAuthenticator("k"), repo: repo, log: zerolog.Nop()}

@@ -98,6 +98,9 @@ func repairArchiveRangeCandidate(ctx context.Context, db *database.DB, publicati
 	if err != nil {
 		return false, err
 	}
+	if imported.ArchivePassword == "" {
+		imported.ArchivePassword = doc.ArchivePassword
+	}
 	snapshot, err := db.ImportSelectedReleaseNZB(ctx, selectedReleaseID, imported)
 	if err != nil {
 		return false, err

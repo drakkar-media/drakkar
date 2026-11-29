@@ -354,16 +354,19 @@ export const api = {
   jellyfinTest: () => request<{ ok: boolean; serverName?: string; version?: string; error?: string }>('/api/jellyfin/test', { method: 'POST' }),
   jellyfinRefresh: () => request<{ status: string }>('/api/jellyfin/refresh', { method: 'POST' }),
   // NZB file upload — multipart POST to the import endpoint
-  addNzb: (file: File) => {
+  // An optional archive password is sent alongside; NZB names using the
+  // {{password}} convention and <meta type="password"> are detected anyway.
+  addNzb: (file: File, password = '') => {
     const form = new FormData();
     form.set('file', file, file.name);
+    if (password.trim()) form.set('password', password.trim());
     return request<{ queueItemId: number; libraryItemId: number }>('/api/nzbs/import', { method: 'POST', body: form });
   },
   // NZB import by URL — backend fetches and imports
-  addNzbUrl: (url: string) => request<{ queueItemId: number; libraryItemId: number }>('/api/nzbs/import-url', {
+  addNzbUrl: (url: string, password = '') => request<{ queueItemId: number; libraryItemId: number }>('/api/nzbs/import-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url })
+    body: JSON.stringify({ url, password: password.trim() || undefined })
   }),
   // Request media via Seerr then sync to library. Usually resolves with the
   // real seen/created counts, but on a very large Seerr request history the

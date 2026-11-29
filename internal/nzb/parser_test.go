@@ -107,3 +107,46 @@ func TestParseSubjectFilenameUsesLastQuotedSegmentNotFirstToLastSpan(t *testing.
 		t.Fatalf("ParseSubjectFilename() = %q, want %q", got, "Dune (2021).mkv")
 	}
 }
+
+func TestArchivePasswordSources(t *testing.T) {
+	parse := func(x string) *Document {
+		doc, err := Parse(strings.NewReader(x))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	plain := `<?xml version="1.0"?><nzb><file poster="p" date="1" subject="&quot;a.rar&quot; yEnc (1/1)"><groups><group>g</group></groups><segments><segment bytes="1" number="1">x@y</segment></segments></file></nzb>`
+	meta := `<?xml version="1.0"?><nzb><head><meta type="pwd">metapw</meta></head><file poster="p" date="1" subject="s"><groups><group>g</group></groups><segments><segment bytes="1" number="1">x@y</segment></segments></file></nzb>`
+	subject := `<?xml version="1.0"?><nzb><file poster="p" date="1" subject="Release {{subjpw}} &quot;a.rar&quot;"><groups><group>g</group></groups><segments><segment bytes="1" number="1">x@y</segment></segments></file></nzb>`
+	cases := []struct {
+		xml, name, want string
+	}{
+		{meta, "Release{{namepw}}.nzb", "metapw"},
+		{plain, "Release{{namepw}}.nzb", "namepw"},
+		{plain, "Release /password:slashpw", "slashpw"},
+		{subject, "Release.nzb", "subjpw"},
+		{plain, "Release.nzb", ""},
+	}
+	for _, c := range cases {
+		if got := parse(c.xml).ArchivePassword(c.name); got != c.want {
+			t.Errorf("ArchivePassword(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := StripPasswordFromName("Release{{pw}}.nzb"); got != "Release.nzb" {
+		t.Errorf("StripPasswordFromName = %q", got)
+	}
+}
+
+func TestNameWithPassword(t *testing.T) {
+	got, err := NameWithPassword("Release{{old}}.nzb", " new ")
+	if err != nil || got != "Release.nzb{{new}}" {
+		t.Fatalf("NameWithPassword = %q, %v", got, err)
+	}
+	if got, _ := NameWithPassword("Release.nzb", ""); got != "Release.nzb" {
+		t.Fatalf("empty password must leave the name alone, got %q", got)
+	}
+	if _, err := NameWithPassword("Release.nzb", "a}}b"); err == nil {
+		t.Fatal("braces must be rejected")
+	}
+}

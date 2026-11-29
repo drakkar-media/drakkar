@@ -4640,6 +4640,9 @@ func (s *Service) retrySelectedReleaseFromStoredNZB(ctx context.Context, current
 	if err != nil {
 		return s.promoteNextAfterFailureDepth(ctx, current, err.Error(), depth)
 	}
+	if imported.ArchivePassword == "" {
+		imported.ArchivePassword = doc.ArchivePassword
+	}
 	return s.importSelectedRelease(ctx, current, imported, depth)
 }
 

@@ -31,6 +31,7 @@
 
   let uploading = false;
   let nzbUrl = '';
+  let nzbPassword = '';
   let addingUrl = false;
 
   let items: QueueItem[] = [];
@@ -388,10 +389,13 @@
         const input = e.currentTarget as HTMLInputElement;
         const file = input.files?.[0];
         if (!file) return;
-        await runAction(() => api.addNzb(file), {
+        await runAction(() => api.addNzb(file, nzbPassword), {
           setWorking: (v) => (uploading = v),
           successMessage: () => `${file.name} queued`,
-          afterSuccess: load
+          afterSuccess: async () => {
+            nzbPassword = '';
+            await load();
+          }
         });
         input.value = '';
       }}
@@ -417,11 +421,12 @@
 <form class="mb-4 flex items-center gap-2.5" on:submit|preventDefault={async () => {
   const url = nzbUrl.trim();
   if (!url) return;
-  await runAction(() => api.addNzbUrl(url), {
+  await runAction(() => api.addNzbUrl(url, nzbPassword), {
     setWorking: (v) => (addingUrl = v),
     successMessage: () => 'NZB queued from URL',
     afterSuccess: async () => {
       nzbUrl = '';
+      nzbPassword = '';
       await load();
     }
   });
@@ -430,6 +435,15 @@
     <Link size={14} />
     <input bind:value={nzbUrl} type="url" placeholder="Paste NZB URL to import…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" disabled={addingUrl} />
   </div>
+  <input
+    bind:value={nzbPassword}
+    type="text"
+    autocomplete="off"
+    placeholder="Archive password (optional)"
+    title="Used for the next NZB file or URL you add. Passwords in the NZB itself or as {'{{password}}'} in its name are detected automatically."
+    class="!h-10 w-56 rounded-xl border border-border bg-muted/40 px-3.5 text-sm"
+    disabled={addingUrl}
+  />
   <Button kind="secondary" type="submit" disabled={!nzbUrl.trim() || addingUrl}>
     {addingUrl ? 'Adding…' : 'Add NZB URL'}
   </Button>

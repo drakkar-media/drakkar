@@ -479,6 +479,10 @@ type StoredNZBDocument struct {
 	FileName          string
 	ExternalURL       string
 	XML               []byte
+	// ArchivePassword is the password resolved at import time. A password
+	// taken from the NZB's name is not inside the XML, so a re-import from
+	// the stored document must fall back to this.
+	ArchivePassword string
 }
 
 // SubtitleLibraryFilter carries the filter and pagination parameters for
