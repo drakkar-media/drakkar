@@ -920,6 +920,9 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	}()
 
 	runRecentPass := func(mediaType string) {
+		if !hydraClient.Configured() {
+			return // nothing to search yet (fresh install); not an error
+		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		sr, err := workflowSvc.SearchRecentPending(ctx, mediaType)

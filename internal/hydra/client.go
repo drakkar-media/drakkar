@@ -355,6 +355,11 @@ func (c *Client) Probe(ctx context.Context) error {
 	return nil
 }
 
+// Configured reports whether an NZBHydra2 URL is set.
+func (c *Client) Configured() bool {
+	return c != nil && strings.TrimSpace(c.getBaseURL()) != ""
+}
+
 // origin resolves the configured base URL down to just its scheme+host[:port]
 // -- NZBHydra2's undocumented /internalapi endpoints live at the server
 // root, but the configured URL is the Newznab search base (conventionally
