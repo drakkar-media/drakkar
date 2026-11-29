@@ -117,7 +117,7 @@ type ProfilesRepository interface {
 	DeleteSubtitleProfile(ctx context.Context, id int64) error
 	SetTVShowMonitoringMode(ctx context.Context, tvShowID int64, mode string) error
 	ListSabQueueItems(ctx context.Context, category string, start, limit int) ([]database.SabQueueItem, int, error)
-	ListSabHistoryItems(ctx context.Context, category string, start, limit int) ([]database.SabHistoryItem, int, error)
+	ListSabHistoryItems(ctx context.Context, category string, start, limit int, ids []int64) ([]database.SabHistoryItem, int, error)
 	DismissSabItems(ctx context.Context, libraryItemIDs []int64) error
 }
 

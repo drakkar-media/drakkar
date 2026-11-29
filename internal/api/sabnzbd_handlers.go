@@ -24,7 +24,7 @@ const sabVersion = "4.5.1"
 // and history items and dismissing ones the client has already consumed.
 type sabRepository interface {
 	ListSabQueueItems(ctx context.Context, category string, start, limit int) ([]database.SabQueueItem, int, error)
-	ListSabHistoryItems(ctx context.Context, category string, start, limit int) ([]database.SabHistoryItem, int, error)
+	ListSabHistoryItems(ctx context.Context, category string, start, limit int, ids []int64) ([]database.SabHistoryItem, int, error)
 	DismissSabItems(ctx context.Context, libraryItemIDs []int64) error
 }
 
@@ -101,6 +101,13 @@ func (h *sabHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.authenticateToken == nil {
 		h.writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"status": false, "error": "SAB API authentication unavailable"})
+		return
+	}
+	// mode=version is answered without an API key, like real SABnzbd:
+	// clients probe it to detect the server before asking for a key, and it
+	// reveals nothing beyond a fixed version string.
+	if r.URL.Query().Get("mode") == "version" {
+		h.writeJSON(w, map[string]any{"version": sabVersion, "status": true})
 		return
 	}
 	presentedKey := r.URL.Query().Get("apikey")
@@ -330,22 +337,21 @@ func (h *sabHandler) handleHistory(w http.ResponseWriter, r *http.Request) {
 	start := intParam(r, "start", 0)
 	limit := intParam(r, "limit", 100)
 
-	items, total, err := h.repo.ListSabHistoryItems(r.Context(), sabCategory(r), start, limit)
+	// Optional nzo_ids filter: Radarr/Sonarr confirm specific (possibly old)
+	// downloads by ID, so it is resolved in the query, not on one page.
+	filterIDs, filtered := parseSabNzoIDList(r)
+	if filtered && len(filterIDs) == 0 {
+		h.writeJSON(w, map[string]any{"status": true, "history": map[string]any{"slots": []any{}, "noofslots": 0}})
+		return
+	}
+	items, total, err := h.repo.ListSabHistoryItems(r.Context(), sabCategory(r), start, limit, filterIDs)
 	if err != nil {
 		h.writeError(w, err.Error())
 		return
 	}
 
-	// Optional nzo_ids filter: Radarr/Sonarr may request specific items by ID.
-	filterIDs := parseSabNzoIDSet(r)
-
 	slots := make([]map[string]any, 0, len(items))
 	for _, it := range items {
-		if len(filterIDs) > 0 {
-			if _, ok := filterIDs[it.LibraryItemID]; !ok {
-				continue
-			}
-		}
 		storage := ""
 		sabStatus := "Failed"
 		failMsg := it.FailureReason
@@ -402,10 +408,13 @@ func (h *sabHandler) writeJSONStatus(w http.ResponseWriter, status int, v any) {
 }
 
 // writeError logs the failure and writes it back in SABnzbd's
-// {"status":false,"error":...} error shape.
+// {"status":false,"error":...} error shape. Real SABnzbd answers API errors
+// with HTTP 200 and status:false; clients (Sonarr/Radarr, nzb360) read the
+// body, and a 400 made some of them report a connection failure instead of
+// the actual error text.
 func (h *sabHandler) writeError(w http.ResponseWriter, msg string) {
 	h.log.Warn().Str("error", msg).Msg("sabnzbd api error")
-	h.writeJSONStatus(w, http.StatusBadRequest, map[string]any{"status": false, "error": msg})
+	h.writeJSONStatus(w, http.StatusOK, map[string]any{"status": false, "error": msg})
 }
 
 func (h *sabHandler) writeRequestError(w http.ResponseWriter, operation string, err error) {
@@ -435,23 +444,26 @@ func parseSabNzoIDs(r *http.Request) []int64 {
 	return ids
 }
 
-// parseSabNzoIDSet reads the `nzo_ids` param (comma-separated) used by
-// Radarr/Sonarr to filter history results to specific items.
-func parseSabNzoIDSet(r *http.Request) map[int64]struct{} {
+// parseSabNzoIDList reads the `nzo_ids` param (comma-separated) used by
+// Radarr/Sonarr to filter history results to specific items. present
+// reports whether the parameter was given at all, so a filter naming only
+// unknown IDs returns nothing instead of the whole history.
+func parseSabNzoIDList(r *http.Request) (ids []int64, present bool) {
 	raw := r.FormValue("nzo_ids")
 	if raw == "" {
 		raw = r.URL.Query().Get("nzo_ids")
 	}
 	if raw == "" {
-		return nil
+		return nil, false
 	}
-	out := make(map[int64]struct{})
+	seen := make(map[int64]bool)
 	for _, part := range strings.Split(raw, ",") {
-		if id, ok := nzoIDToLibraryItemID(strings.TrimSpace(part)); ok {
-			out[id] = struct{}{}
+		if id, ok := nzoIDToLibraryItemID(strings.TrimSpace(part)); ok && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
 		}
 	}
-	return out
+	return ids, true
 }
 
 // nzoIDToLibraryItemID parses "item-<n>" → n.

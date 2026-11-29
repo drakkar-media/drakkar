@@ -515,7 +515,7 @@ func (r *repoStub) CreateImportedNZB(_ context.Context, _ database.ImportedNZB) 
 func (r *repoStub) ListSabQueueItems(_ context.Context, _ string, _, _ int) ([]database.SabQueueItem, int, error) {
 	return nil, 0, nil
 }
-func (r *repoStub) ListSabHistoryItems(_ context.Context, _ string, _, _ int) ([]database.SabHistoryItem, int, error) {
+func (r *repoStub) ListSabHistoryItems(_ context.Context, _ string, _, _ int, _ []int64) ([]database.SabHistoryItem, int, error) {
 	return nil, 0, nil
 }
 func (r *repoStub) DismissSabItems(_ context.Context, _ []int64) error { return nil }

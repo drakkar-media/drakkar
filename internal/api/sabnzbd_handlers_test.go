@@ -61,8 +61,9 @@ func TestHandleAddURLSkipsRecentlyDispatchedURL(t *testing.T) {
 	if fetchCalls != 0 {
 		t.Fatalf("expected fetchRemote not to be called for a recently-dispatched URL, got %d calls", fetchCalls)
 	}
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected a non-200 error response for a duplicate addurl, got status %d body %s", rec.Code, rec.Body.String())
+	// SABnzbd reports API errors as HTTP 200 with status:false.
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":false`) {
+		t.Fatalf("expected a SABnzbd-style status:false error for a duplicate addurl, got status %d body %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "duplicate") {
 		t.Fatalf("expected an error message mentioning the duplicate skip, got %s", rec.Body.String())
@@ -122,7 +123,8 @@ type sabAuthEffects struct {
 }
 
 type sabAuthRepository struct {
-	effects *sabAuthEffects
+	effects    *sabAuthEffects
+	historyIDs []int64
 }
 
 func (r *sabAuthRepository) ListSabQueueItems(context.Context, string, int, int) ([]database.SabQueueItem, int, error) {
@@ -130,8 +132,9 @@ func (r *sabAuthRepository) ListSabQueueItems(context.Context, string, int, int)
 	return nil, 0, nil
 }
 
-func (r *sabAuthRepository) ListSabHistoryItems(context.Context, string, int, int) ([]database.SabHistoryItem, int, error) {
+func (r *sabAuthRepository) ListSabHistoryItems(_ context.Context, _ string, _, _ int, ids []int64) ([]database.SabHistoryItem, int, error) {
 	r.effects.listCalls++
+	r.historyIDs = ids
 	return nil, 0, nil
 }
 
@@ -305,5 +308,41 @@ func TestSABAPIUploadLimitReturns413(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"status":false`) {
 		t.Fatalf("unexpected SAB response %s", rec.Body.String())
+	}
+}
+
+// Sonarr/Radarr confirm old downloads by nzo_id; the IDs must reach the
+// query instead of filtering one page of the newest rows (AltMount #543).
+func TestSABHistoryPassesNzoIDsToQuery(t *testing.T) {
+	repo := &sabAuthRepository{effects: &sabAuthEffects{}}
+	h := &sabHandler{enabled: true, authenticateToken: sabTestAuthenticator("k"), repo: repo, log: zerolog.Nop()}
+	req := httptest.NewRequest(http.MethodGet, "/sabnzbd/api?mode=history&apikey=k&nzo_ids=item-7,item-9,bogus,item-7", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(repo.historyIDs) != 2 || repo.historyIDs[0] != 7 || repo.historyIDs[1] != 9 {
+		t.Fatalf("expected ids [7 9] passed to the query, got %v (status %d)", repo.historyIDs, rec.Code)
+	}
+
+	// A filter naming only unknown IDs returns nothing, not the whole history.
+	repo.effects.listCalls = 0
+	req = httptest.NewRequest(http.MethodGet, "/sabnzbd/api?mode=history&apikey=k&nzo_ids=bogus", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if repo.effects.listCalls != 0 || !strings.Contains(rec.Body.String(), `"slots":[]`) {
+		t.Fatalf("unknown-only nzo_ids must return empty slots without querying, got %s", rec.Body.String())
+	}
+}
+
+func TestSABVersionNeedsNoAPIKey(t *testing.T) {
+	h := &sabHandler{enabled: true, authenticateToken: sabTestAuthenticator("k"), log: zerolog.Nop()}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sabnzbd/api?mode=version", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version"`) {
+		t.Fatalf("mode=version without a key: status %d body %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sabnzbd/api?mode=queue", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other modes must still require the key, got %d", rec.Code)
 	}
 }

@@ -1213,7 +1213,19 @@ func (db *DB) ListSabQueueItems(ctx context.Context, category string, start, lim
 // ListSabHistoryItems returns completed or failed library items (excluding
 // dismissed ones) in the SABnzbd history format, for Radarr/Sonarr's
 // SAB-compatible API polling. category filters to "movies", "tv", or all.
-func (db *DB) ListSabHistoryItems(ctx context.Context, category string, start, limit int) ([]SabHistoryItem, int, error) {
+//
+// When ids is non-empty only those library items are returned, regardless of
+// paging: Sonarr/Radarr confirm an older download by nzo_id, and filtering a
+// single page of the newest rows silently lost anything outside that page.
+// Failed rows sort first so they always land on page 0 -- the only page
+// Sonarr/Radarr read -- and a failure is never pushed off it unnoticed (no
+// blocklist, no retry on their side).
+func (db *DB) ListSabHistoryItems(ctx context.Context, category string, start, limit int, ids []int64) ([]SabHistoryItem, int, error) {
+	if len(ids) > 0 {
+		start, limit = 0, len(ids)
+	} else {
+		ids = []int64{} // a nil slice binds as NULL, and cardinality(NULL) is NULL, not 0
+	}
 	rows, err := db.SQL.QueryContext(ctx, `
 		SELECT li.id, li.title, li.media_type, q.state, q.failure_reason,
 		       COALESCE(q.selected_release_id, 0),
@@ -1231,8 +1243,9 @@ func (db *DB) ListSabHistoryItems(ctx context.Context, category string, start, l
 		       OR ($1 = 'movies' AND li.media_type = 'movie')
 		       OR ($1 = 'tv' AND li.media_type IN ('tv', 'episode'))
 		       OR ($1 NOT IN ('movies', 'tv')))
-		ORDER BY q.updated_at DESC
-		LIMIT $2 OFFSET $3`, category, limit, start)
+		  AND (cardinality($4::bigint[]) = 0 OR li.id = ANY($4::bigint[]))
+		ORDER BY (q.state = 'failed') DESC, q.updated_at DESC
+		LIMIT $2 OFFSET $3`, category, limit, start, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1259,7 +1272,8 @@ func (db *DB) ListSabHistoryItems(ctx context.Context, category string, start, l
 		  AND ($1 = ''
 		       OR ($1 = 'movies' AND li.media_type = 'movie')
 		       OR ($1 = 'tv' AND li.media_type IN ('tv', 'episode'))
-		       OR ($1 NOT IN ('movies', 'tv')))`, category).Scan(&total)
+		       OR ($1 NOT IN ('movies', 'tv')))
+		  AND (cardinality($2::bigint[]) = 0 OR li.id = ANY($2::bigint[]))`, category, ids).Scan(&total)
 	if err != nil {
 		return nil, 0, err
 	}

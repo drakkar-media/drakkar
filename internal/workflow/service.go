@@ -111,7 +111,7 @@ type Repository interface {
 	LoadIndexerPolicyMap(ctx context.Context) (map[string]int, error)
 	CreateImportedNZB(ctx context.Context, imported database.ImportedNZB) (database.QueueSnapshot, error)
 	ListSabQueueItems(ctx context.Context, category string, start, limit int) ([]database.SabQueueItem, int, error)
-	ListSabHistoryItems(ctx context.Context, category string, start, limit int) ([]database.SabHistoryItem, int, error)
+	ListSabHistoryItems(ctx context.Context, category string, start, limit int, ids []int64) ([]database.SabHistoryItem, int, error)
 	DismissSabItems(ctx context.Context, libraryItemIDs []int64) error
 	DeleteSymlinkPublicationsForLibraryItem(ctx context.Context, libraryItemID int64) ([]string, error)
 	ResetLibraryItemState(ctx context.Context, libraryItemID int64) error

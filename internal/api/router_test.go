@@ -288,7 +288,7 @@ func (s *sabRepoStub) ListSabQueueItems(_ context.Context, category string, _, _
 	return nil, 0, nil
 }
 
-func (s *sabRepoStub) ListSabHistoryItems(_ context.Context, category string, _, _ int) ([]database.SabHistoryItem, int, error) {
+func (s *sabRepoStub) ListSabHistoryItems(_ context.Context, category string, _, _ int, _ []int64) ([]database.SabHistoryItem, int, error) {
 	s.lastHistoryCategory = category
 	return nil, 0, nil
 }
@@ -499,7 +499,7 @@ func (p *profilesStub) ListSabQueueItems(ctx context.Context, category string, s
 	return nil, 0, nil
 }
 
-func (p *profilesStub) ListSabHistoryItems(ctx context.Context, category string, start, limit int) ([]database.SabHistoryItem, int, error) {
+func (p *profilesStub) ListSabHistoryItems(ctx context.Context, category string, start, limit int, _ []int64) ([]database.SabHistoryItem, int, error) {
 	return nil, 0, nil
 }
 
