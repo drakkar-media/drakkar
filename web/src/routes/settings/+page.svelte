@@ -16,6 +16,7 @@
    * `fullSettings` — otherwise an unrelated background event would silently
    * discard whatever the operator was mid-editing.
    */
+  import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Wrench from '@lucide/svelte/icons/wrench';
@@ -29,19 +30,12 @@
   import Settings2 from '@lucide/svelte/icons/settings-2';
   import FolderTree from '@lucide/svelte/icons/folder-tree';
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
-  import ClipboardList from '@lucide/svelte/icons/clipboard-list';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-  import ScrollText from '@lucide/svelte/icons/scroll-text';
   import Library from '@lucide/svelte/icons/library';
-  import Play from '@lucide/svelte/icons/play';
-  import Clock3 from '@lucide/svelte/icons/clock-3';
-  import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
-  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Star from '@lucide/svelte/icons/star';
   import Ban from '@lucide/svelte/icons/ban';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Pencil from '@lucide/svelte/icons/pencil';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -66,9 +60,9 @@
   import { copyToClipboard } from '#lib/clipboard.js';
   import { runAction, confirmed } from '#lib/actions.js';
   import { debounce } from '#lib/debounce.js';
-  import type { BlocklistItem, BlocklistMutation, BlockTestResult, CustomFormat, FullSettings, IndexerPolicy, IntegrationProbeReport, PolicySettings, PrivacyStatus, QualityDefinition, QualityProfile, QueueDecisionAction, ReleaseBlockRule, SpeedTestResult, Status, SubtitleProfile, TaskSchedule, UsenetProvider } from '#lib/types.js';
+  import type { BlocklistItem, BlocklistMutation, BlockTestResult, CustomFormat, FullSettings, IndexerPolicy, IntegrationProbeReport, PolicySettings, PrivacyStatus, QualityDefinition, QualityProfile, QueueDecisionAction, ReleaseBlockRule, SpeedTestResult, Status, SubtitleProfile, UsenetProvider } from '#lib/types.js';
 
-  type SettingsTab = 'integrations' | 'providers' | 'indexers' | 'queue' | 'library' | 'rules' | 'quality' | 'formats' | 'filtering' | 'subtitle-profiles' | 'notifications' | 'privacy' | 'logs' | 'tasks' | 'media-players' | 'speed-test' | 'system';
+  type SettingsTab = 'integrations' | 'providers' | 'indexers' | 'queue' | 'library' | 'rules' | 'quality' | 'formats' | 'filtering' | 'subtitle-profiles' | 'notifications' | 'privacy' | 'media-players' | 'speed-test' | 'system';
 
   const tabs: { id: SettingsTab; label: string; short: string; icon: typeof PlugZap }[] = [
     { id: 'integrations',  label: 'Integrations',  short: 'Apps',     icon: PlugZap },
@@ -83,8 +77,6 @@
     { id: 'subtitle-profiles', label: 'Subtitle Profiles', short: 'Subtitles', icon: Languages },
     { id: 'notifications', label: 'Notifications',     short: 'Notify',    icon: Webhook },
     { id: 'privacy',       label: 'Privacy Routing',    short: 'Privacy',   icon: ShieldCheck },
-    { id: 'logs',          label: 'Logs',          short: 'Logs',     icon: ScrollText },
-    { id: 'tasks',         label: 'Tasks',         short: 'Tasks',    icon: ClipboardList },
     { id: 'media-players', label: 'Media Players', short: 'Players',  icon: Tv },
     { id: 'speed-test',    label: 'Speed Test',    short: 'Speed',    icon: Gauge },
     { id: 'system',        label: 'System',        short: 'System',   icon: FolderTree }
@@ -244,148 +236,6 @@
       toastError(e instanceof Error ? e.message : String(e));
     }
   }
-
-  // ── Logs tab state ──────────────────────────────────────────────────────────
-  type LogEntry = { level: string; service: string; message: string; time: string; raw: string };
-  let logEntries: LogEntry[] = [];
-  let logLoading = false;
-  let logLevelFilter = 'all';
-  let logTerm = '';
-  let logError = '';
-  const logPageSize = 100;
-  let logPage = 1;
-  let logTotal = 0;
-  $: logTotalPages = Math.max(1, Math.ceil(logTotal / logPageSize));
-
-  async function loadLogs() {
-    logLoading = true;
-    logError = '';
-    try {
-      const data = await api.logs({ page: logPage, pageSize: logPageSize, level: logLevelFilter !== 'all' ? logLevelFilter : undefined });
-      logTotal = data.total ?? 0;
-      logEntries = (data.lines ?? []).map(({ raw }) => {
-        try {
-          const obj = JSON.parse(raw);
-          return { level: obj.level ?? '', service: obj.service ?? obj.component ?? obj.module ?? '', message: obj.message ?? obj.msg ?? raw, time: obj.time ?? '', raw };
-        } catch { return { level: '', service: '', message: raw, time: '', raw }; }
-      });
-    } catch (e) { logError = e instanceof Error ? e.message : String(e); }
-    finally { logLoading = false; }
-  }
-
-  function changeLogLevel() {
-    logPage = 1;
-    void loadLogs();
-  }
-
-  function changeLogPage(e: CustomEvent<number>) {
-    logPage = e.detail;
-    void loadLogs();
-  }
-
-  function fmtLogDate(iso: string) {
-    if (!iso) return '';
-    try { return new Date(iso).toLocaleString('en-GB', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); } catch { return iso; }
-  }
-
-  $: filteredLogs = logEntries
-    .filter(e => (logLevelFilter === 'all' || e.level === logLevelFilter) && (!logTerm || `${e.service} ${e.message} ${e.raw}`.toLowerCase().includes(logTerm.toLowerCase())))
-    .sort((a, b) => b.time.localeCompare(a.time));
-
-  // ── Tasks tab state ─────────────────────────────────────────────────────────
-  type TaskResult = { ok: boolean; detail: string; ranAt: string };
-  type TaskDef = { id: string; label: string; description: string; group: string; interval: string; manual: boolean; run: () => Promise<unknown> };
-
-  let taskRunning: Record<string, boolean> = {};
-  let taskResults: Record<string, TaskResult> = {};
-  let taskSchedules: TaskSchedule[] = [];
-  let taskSchedulesLoading = true;
-  // Operations (manual-only actions) collapsed by default -- least
-  // frequently needed, and the automated groups above already show live
-  // schedule status without expanding anything.
-  let collapsedTaskGroups = new Set<string>(['Operations']);
-  function toggleTaskGroup(group: string) {
-    const next = new Set(collapsedTaskGroups);
-    if (next.has(group)) next.delete(group); else next.add(group);
-    collapsedTaskGroups = next;
-  }
-
-  // Task IDs match backend task scheduler IDs (internal/app/app.go ListTaskSchedules).
-  const taskDefs: TaskDef[] = [
-    // === Indexing (automated) ===
-    { id: 'seerr_sync',          label: 'Sync Seerr Requests',   description: 'Import new and updated requests from Seerr.',                                                      group: 'Indexing',   interval: '10m',  manual: true,  run: async () => { await api.syncRequests();                  return 'started in background'; } },
-    { id: 'pending_queue_push',  label: 'Dispatch Pending Queue', description: 'Push pending library items into the bounded background work queue.',                               group: 'Indexing',   interval: '30s',  manual: false, run: async () => '' },
-    { id: 'hydra_recent_tv',     label: 'Recent TV Feed',         description: 'Fetch Hydra recent-TV RSS feed and index new TV releases.',                                        group: 'Indexing',   interval: 'RSS',  manual: false, run: async () => '' },
-    { id: 'hydra_recent_movie',  label: 'Recent Movie Feed',      description: 'Fetch Hydra recent-movie RSS feed and index new movie releases.',                                  group: 'Indexing',   interval: 'RSS',  manual: false, run: async () => '' },
-    { id: 'queue_housekeeping',  label: 'Queue Housekeeping',     description: 'Reset stuck/stale queue items then retry failed downloads. Runs every 10 min.',                   group: 'Indexing',   interval: '10m',  manual: false, run: async () => '' },
-    { id: 'backlog_search',      label: 'Backlog Search',         description: 'Search missing library items — one search per show+season per batch, 1-hour cooldown per item.',  group: 'Indexing',   interval: '30m',  manual: true,  run: async () => { await api.searchPendingLibrary();          return 'started in background'; } },
-    { id: 'content_maintenance', label: 'Content Maintenance',    description: 'Fill missing episode library items and run quality upgrade searches. Runs every 6 h.',             group: 'Indexing',   interval: '6h',   manual: false, run: async () => '' },
-    // === Publishing (automated) ===
-    { id: 'publishing_maintenance', label: 'Publishing Maintenance', description: 'Republish pending library items and reset orphaned available items. Runs every 30 min.',       group: 'Publishing', interval: '30m',  manual: false, run: async () => '' },
-    // === Maintenance (automated + manual) ===
-    { id: 'health_check',        label: 'Symlink Health Check',   description: 'Verify published symlinks still point to valid VFS targets.',                                      group: 'Maintenance',interval: '15m',  manual: true,  run: async () => { await api.runHealthCheck();                 return 'started in background'; } },
-    { id: 'nzb_health_check',    label: 'Deep NZB Article Check', description: 'Full NNTP article scan — probes segments, resets missing-article or sample-only publications.',   group: 'Maintenance',interval: '168h', manual: false, run: async () => '' },
-    { id: 'article_health_check',label: 'Article Health Check',   description: 'Probe first NNTP segment of every direct-NZB item. Resets items with expired or missing articles.',group:'Maintenance',interval: '6h',   manual: false, run: async () => '' },
-    { id: 'storage_maintenance', label: 'Storage Maintenance',    description: 'Remove orphaned VFS content, broken media symlinks, and prune the block cache. Runs every 6 h.',  group: 'Maintenance',interval: '6h',   manual: false, run: async () => '' },
-    // === Operations (individually-triggered via API) ===
-    // Every entry below except Push Library to Seerr is a finer-grained
-    // slice of one of the automated composite tasks above (e.g. Search
-    // Quality Upgrades + Fill Missing Episodes together are what Content
-    // Maintenance already runs every 6h) -- kept as its own manual "run
-    // just this part now" button rather than removed, but the description
-    // now says so explicitly. Before this, someone glancing at a full list
-    // of automated tasks AND these manual ones with no visible connection
-    // between them reasonably read it as unexplained duplication.
-    { id: 'retry_failed_queue',       label: 'Retry Failed Queue',       description: 'Immediately retry all failed queue items using current fallback policy. Also runs automatically every 10 min as part of Queue Housekeeping.',                  group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.retryFailedQueue();                    return 'started in background'; } },
-    { id: 'search_upgrades',          label: 'Search Quality Upgrades',  description: 'Re-search available items whose quality profile allows a better release. Also runs automatically every 6 h as part of Content Maintenance.',                  group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.searchUpgrades();                       return 'started in background'; } },
-    // fill_missing_episodes/cache_prune/backfill_metadata/seerr_push_library all
-    // respond immediately with {queued: true} and do the real work in a
-    // background goroutine — the real counts arrive later via a
-    // 'library.*'/'cache.*' event (see onMount below), not on this response.
-    // Reading result fields here was always undefined.
-    { id: 'fill_missing_episodes',    label: 'Fill Missing Episodes',    description: 'Use TMDB episode lists to create library items for episodes not yet tracked. Also runs automatically every 6 h as part of Content Maintenance.',              group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.fillMissingEpisodes();                   return 'started in background'; } },
-    { id: 'republish_pending',        label: 'Republish Pending',        description: 'Republish library items with a selected release but no current symlink. Also runs automatically every 30 min as part of Publishing Maintenance.',                  group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.republishPendingLibrary();               return 'started in background'; } },
-    { id: 'reset_orphaned_available', label: 'Reset Orphaned Available', description: 'Reset available items with no symlink back to pending for re-search. Also runs automatically every 30 min as part of Publishing Maintenance.',                     group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.resetOrphanedAvailableItems();           return 'started in background'; } },
-    { id: 'cache_prune',              label: 'Prune Block Cache',        description: 'Delete oldest decoded articles from the disk cache. Also runs automatically every 6 h as part of Storage Maintenance.',                                      group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.pruneCache();                            return 'started in background'; } },
-    // backfill_metadata used to be the one genuinely-manual-only action
-    // with no automated counterpart at all (confirmed via app.go audit,
-    // 2026-08-12) -- fixed by adding a weekly metadata_backfill task, so
-    // this is now the same "manual override alongside automation" pattern
-    // as everything else in this group.
-    { id: 'backfill_metadata',        label: 'Backfill Metadata',        description: 'Re-enrich movies and TV shows with new TMDB fields. Also runs automatically once a week.',                                      group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.backfillMetadata();                      return 'started in background'; } },
-    // Deliberately NOT automated: unlike everything else here, this has a
-    // real external side effect (creates new requests in Seerr) every time
-    // it runs, rather than just refreshing/repairing local state -- worth
-    // keeping under manual control.
-    { id: 'seerr_push_library',       label: 'Push Library to Seerr',    description: 'Push library items missing from Seerr as new requests. Manual only -- creates real external Seerr requests, not automated.',                                  group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.pushMissingToSeerr();                    return 'started in background'; } },
-  ];
-
-  async function loadTaskSchedules() {
-    try { taskSchedules = (await api.taskSchedules()).items ?? []; } catch { /* ignore */ }
-    finally { taskSchedulesLoading = false; }
-  }
-
-  async function runTask(task: TaskDef) {
-    taskRunning = { ...taskRunning, [task.id]: true };
-    const ranAt = new Date().toISOString();
-    try {
-      const detail = String(await task.run());
-      taskResults = { ...taskResults, [task.id]: { ok: true, detail, ranAt } };
-      toastSuccess(`${task.label}: ${detail}`);
-      await loadTaskSchedules();
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      taskResults = { ...taskResults, [task.id]: { ok: false, detail, ranAt } };
-      toastError(`${task.label} failed: ${detail}`);
-    } finally {
-      taskRunning = { ...taskRunning, [task.id]: false };
-    }
-  }
-
-  function taskScheduleFor(task: TaskDef) { return taskSchedules.find((s) => s.id === task.id); }
-  function fmtTaskTime(iso: string) { return new Date(iso).toLocaleString('en-GB', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
-  $: taskGroups = [...new Set(taskDefs.map((t) => t.group))];
-  $: taskRunningCount = Object.values(taskRunning).filter(Boolean).length;
 
   // ── Quality Profiles tab state ──────────────────────────────────────────────
   const ALL_RESOLUTIONS = ['2160p', '1080p', '720p', '576p', '480p'];
@@ -751,6 +601,11 @@
   function readTabFromURL(): SettingsTab {
     if (typeof window === 'undefined') return 'integrations';
     const raw = new URL(window.location.href).searchParams.get('tab');
+    // Tasks and Logs moved to their own pages; keep old links working.
+    if (raw === 'tasks' || raw === 'logs') {
+      void goto(`/${raw}`, { replace: true });
+      return 'integrations';
+    }
     return tabs.some((t) => t.id === raw) ? (raw as SettingsTab) : 'integrations';
   }
 
@@ -760,7 +615,6 @@
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tab);
     window.history.replaceState({}, '', url);
-    if (tab === 'logs' && logEntries.length === 0) void loadLogs();
   }
 
   function cloneSettings(s: FullSettings): FullSettings {
@@ -1112,7 +966,6 @@
   onMount(() => {
     setActiveTab(readTabFromURL());
     void loadAll();
-    void loadTaskSchedules();
     void loadCustomFormats();
     void loadBlockRules();
     void loadIndexerPolicies();
@@ -1130,25 +983,6 @@
       'queue.retry_failed': (e) => `Retry Failed Queue complete: retried ${e.retried ?? 0}, failed ${e.failed ?? 0}`,
       'requests.sync': (e) => `Sync Seerr Requests complete: seen ${e.seen ?? 0}, created ${e.created ?? 0}`
     };
-    // The Tasks tab's status pill/result line for fire-and-forget "Operations"
-    // tasks was permanently frozen at the literal string "started in
-    // background" (set the instant the queue-ack resolves) because nothing
-    // ever wrote the real outcome back into taskResults once the background
-    // job actually finished. Maps each completion event kind to the task id
-    // it belongs to and a real detail string, mirrored from the toasts above.
-    const backgroundTaskResultUpdates: Record<string, { taskId: string; detail: (e: Record<string, unknown>) => string }> = {
-      'library.fill_missing_episodes': { taskId: 'fill_missing_episodes', detail: (e) => `processed ${e.showsProcessed} shows, created ${e.itemsCreated} items` },
-      'cache.prune': { taskId: 'cache_prune', detail: (e) => `deleted ${e.deletedFiles} files` },
-      'library.backfill_metadata': { taskId: 'backfill_metadata', detail: (e) => `enriched ${e.enriched ?? 0}, failed ${e.failed ?? 0}, skipped ${e.skipped ?? 0}` },
-      'library.push_library': { taskId: 'seerr_push_library', detail: (e) => `movies ${e.moviesPushed}, shows ${e.showsPushed}` },
-      'library.search_upgrades': { taskId: 'search_upgrades', detail: (e) => `checked ${e.checked}, upgraded ${e.upgraded}, failed ${e.failed}` },
-      'library.search_pending': { taskId: 'backlog_search', detail: (e) => `processed ${e.processed}, searched ${e.searched}, selected ${e.selected}, failed ${e.failed}` },
-      'library.republish_pending': { taskId: 'republish_pending', detail: (e) => `processed ${e.processed}, republished ${e.republished}, failed ${e.failed}` },
-      'library.reset_orphaned': { taskId: 'reset_orphaned_available', detail: (e) => `found ${e.found}, reset ${e.reset}, failed ${e.failed}` },
-      'health.check': { taskId: 'health_check', detail: (e) => `checked ${e.checked}, healthy ${e.healthy}` },
-      'queue.retry_failed': { taskId: 'retry_failed_queue', detail: (e) => `retried ${e.retried ?? 0}, failed ${e.failed ?? 0}` },
-      'requests.sync': { taskId: 'seerr_sync', detail: (e) => `seen ${e.seen ?? 0}, created ${e.created ?? 0}` }
-    };
     const debouncedLoadAll = debounce(() => void loadAll(), 500);
     const unsub = subscribeEvents((event) => {
       const kind = event?.kind as string | undefined;
@@ -1158,21 +992,13 @@
       if (kind && backgroundTaskToasts[kind]) {
         toastSuccess(backgroundTaskToasts[kind](event as Record<string, unknown>));
       }
-      if (kind && backgroundTaskResultUpdates[kind]) {
-        const { taskId, detail } = backgroundTaskResultUpdates[kind];
-        taskResults = { ...taskResults, [taskId]: { ok: true, detail: detail(event as Record<string, unknown>), ranAt: new Date().toISOString() } };
-      }
       if (!anyBusy()) debouncedLoadAll();
     });
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadAll();
     }, 30000);
-    const taskTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void loadTaskSchedules();
-    }, 30000);
     return () => {
       window.clearInterval(timer);
-      window.clearInterval(taskTimer);
       window.clearInterval(plexPollInterval);
       unsub();
     };
@@ -1810,7 +1636,7 @@
             </div>
           </Panel>
 
-          <Panel title="Queue Behavior" subtitle="Three independent worker lanes — read-ahead can never block interactive playback reads, at any load.">
+          <Panel title="Worker Lanes" subtitle="Three independent worker lanes — read-ahead can never block interactive playback reads, at any load.">
             <div class="kv-list">
               <div><span>Interactive lane (playback reads)</span><strong>{100 - draft.usenet.streamingPriorityPercent}% of download connections</strong></div>
               <div><span>Read-ahead lane (prefetch)</span><strong>{draft.usenet.streamingPriorityPercent}% of download connections</strong></div>
@@ -1823,14 +1649,17 @@
       {/if}
 
       {#if policySettings}
-        <Panel title="Queue Behavior" subtitle="Video validation and how long blocklisted releases stay blocked.">
+        <Panel title="Release Handling" subtitle="Video validation and how long blocklisted releases stay blocked.">
           <div class="form-grid">
-            <label class="form-field form-field--toggle" style="align-items:center;flex-direction:row;gap:12px">
-              <span>Fail NZBs Without Video</span>
-              <input type="checkbox" bind:checked={policySettings.failNzbWithoutVideo} />
+            <label class="flex items-start gap-3 text-sm">
+              <input type="checkbox" class="mt-0.5" bind:checked={policySettings.failNzbWithoutVideo} />
+              <span>
+                <span class="font-medium">Fail NZBs without video</span>
+                <span class="block text-xs text-muted-foreground">Mark a download failed when it contains no playable video file, so another release is tried.</span>
+              </span>
             </label>
-            <label class="form-field">
-              <span>Blocklist Expiry (days)</span>
+            <label class="form-field max-w-48">
+              <span>Blocklist expiry (days)</span>
               <input type="number" min="1" bind:value={policySettings.blocklistTtlDays} placeholder="30" />
             </label>
           </div>
@@ -3075,168 +2904,6 @@
       {/if}
 
     <!-- LOGS -->
-    {:else if activeTab === 'logs'}
-      <Panel title="Logs" subtitle="Operational events assembled from backend runtime and job state.">
-      <div class="log-toolbar">
-        <div class="log-search-wrap">
-          <Search size={14} />
-          <input bind:value={logTerm} placeholder="Search logs, service names, request IDs…" class="log-search-input" />
-        </div>
-        <Select.Root type="single" value={logLevelFilter} onValueChange={(v) => { logLevelFilter = v; changeLogLevel(); }}>
-          <Select.Trigger class="w-auto">{logLevelLabels[logLevelFilter] ?? logLevelFilter}</Select.Trigger>
-          <Select.Content>
-            <Select.Item value="all">All levels</Select.Item>
-            <Select.Item value="info">Info</Select.Item>
-            <Select.Item value="warn">Warn</Select.Item>
-            <Select.Item value="error">Error</Select.Item>
-            <Select.Item value="debug">Debug</Select.Item>
-          </Select.Content>
-        </Select.Root>
-        <Button kind="secondary" on:click={loadLogs} disabled={logLoading}>
-          <RefreshCw size={14} /> Refresh
-        </Button>
-        <a class="log-download-link" href="/api/logs?limit=2000" target="_blank" rel="noreferrer" download>
-          <Button kind="secondary">Download</Button>
-        </a>
-      </div>
-      {#if logError}<div class="log-error">Error: {logError}</div>{/if}
-      <div class="pager-row">
-        <span class="pager-total">{logTotal.toLocaleString()} matching entries</span>
-        <Pagination page={logPage} totalPages={logTotalPages} on:change={changeLogPage} />
-      </div>
-      <div class="log-table-wrap">
-        <Table.Root>
-          <Table.Header>
-            <Table.Row>
-              <Table.Head class="log-col-time">Time</Table.Head>
-              <Table.Head class="log-col-level">Level</Table.Head>
-              <Table.Head class="log-col-service">Service</Table.Head>
-              <Table.Head class="log-col-message">Message</Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {#if logLoading && logEntries.length === 0}
-              <Table.Row><Table.Cell colspan={4} class="log-empty">Loading…</Table.Cell></Table.Row>
-            {:else if filteredLogs.length === 0}
-              <Table.Row><Table.Cell colspan={4} class="log-empty">No log entries match the current filter.</Table.Cell></Table.Row>
-            {:else}
-              {#each filteredLogs as entry, i (i)}
-                <Table.Row class="log-row-{entry.level === 'error' ? 'error' : entry.level === 'warn' ? 'warn' : 'default'}">
-                  <Table.Cell class="log-col-time mono muted">{fmtLogDate(entry.time)}</Table.Cell>
-                  <Table.Cell class="log-col-level">
-                    <span class="log-badge log-badge-{entry.level || 'default'}">{(entry.level || '?').toUpperCase()}</span>
-                  </Table.Cell>
-                  <Table.Cell class="log-col-service mono muted">{entry.service || '—'}</Table.Cell>
-                  <Table.Cell class="log-col-message">{entry.message}</Table.Cell>
-                </Table.Row>
-              {/each}
-            {/if}
-          </Table.Body>
-        </Table.Root>
-      </div>
-      <div class="pager-row">
-        <Pagination page={logPage} totalPages={logTotalPages} on:change={changeLogPage} />
-      </div>
-      </Panel>
-
-    <!-- TASKS -->
-    {:else if activeTab === 'tasks'}
-      <div class="task-summary-grid">
-        <div class="task-summary-card"><div class="task-summary-value">{taskDefs.length}</div><div class="task-summary-label">Scheduled tasks</div></div>
-        <div class="task-summary-card"><div class="task-summary-value">{taskRunningCount}</div><div class="task-summary-label">Running now</div></div>
-      </div>
-      <Panel title="Scheduled Tasks" subtitle="Scheduled-job control plane for indexing, publishing, and maintenance work.">
-        <div class="task-table-wrap">
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>Name</Table.Head>
-                <Table.Head>Interval</Table.Head>
-                <Table.Head>Status</Table.Head>
-                <Table.Head>Last Execution</Table.Head>
-                <Table.Head>Action</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {#each taskGroups as group}
-                {@const groupCollapsed = collapsedTaskGroups.has(group)}
-                <Table.Row
-                  class="task-group-row"
-                  role="button"
-                  tabindex={0}
-                  aria-expanded={!groupCollapsed}
-                  onclick={() => toggleTaskGroup(group)}
-                  onkeydown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      toggleTaskGroup(group);
-                    }
-                  }}
-                >
-                  <Table.Cell colspan={5}>
-                    <span class="task-group-toggle">
-                      <svelte:component this={groupCollapsed ? ChevronRight : ChevronDown} size={14} />
-                      {group}
-                      <span class="task-group-count">{taskDefs.filter(t => t.group === group).length}</span>
-                    </span>
-                  </Table.Cell>
-                </Table.Row>
-                {#if !groupCollapsed}
-                {#each taskDefs.filter(t => t.group === group) as task}
-                  {@const busy = taskRunning[task.id]}
-                  {@const result = taskResults[task.id]}
-                  {@const schedule = taskScheduleFor(task)}
-                  <Table.Row>
-                    <Table.Cell>
-                      <div class="task-row-title">{task.label}</div>
-                      <div class="task-row-sub">{task.description}</div>
-                      {#if result}
-                        <div class="task-result {result.ok ? 'ok' : 'fail'}">
-                          <svelte:component this={result.ok ? CheckCircle2 : AlertTriangle} size={12} />
-                          <span>{result.detail}</span>
-                        </div>
-                      {/if}
-                    </Table.Cell>
-                    <Table.Cell class="muted">{schedule?.interval ?? task.interval}</Table.Cell>
-                    <Table.Cell>
-                      {#if busy}
-                        <StatusPill tone="warn">Running</StatusPill>
-                      {:else if schedule?.automated}
-                        <StatusPill tone="ok">Automated</StatusPill>
-                      {:else if result?.ok}
-                        <StatusPill tone="ok">Success</StatusPill>
-                      {:else if result && !result.ok}
-                        <StatusPill tone="danger">Failed</StatusPill>
-                      {:else}
-                        <StatusPill tone="neutral">Idle</StatusPill>
-                      {/if}
-                    </Table.Cell>
-                    <Table.Cell class="muted">
-                      {#if result}
-                        <span class="time-cell"><Clock3 size={12} /> {fmtTaskTime(result.ranAt)}</span>
-                      {:else if schedule?.lastRunAt}
-                        <span class="time-cell"><Clock3 size={12} /> {fmtTaskTime(schedule.lastRunAt)}</span>
-                      {:else if taskSchedulesLoading}
-                        <span class="time-cell dim">—</span>
-                      {:else}
-                        <span class="time-cell dim">Never</span>
-                      {/if}
-                    </Table.Cell>
-                    <Table.Cell>
-                      <Button kind="secondary" on:click={() => runTask(task)} disabled={busy || !task.manual}>
-                        {#if busy}<RefreshCw size={14} class="animate-spin" /> Running…{:else}<Play size={14} /> Run{/if}
-                      </Button>
-                    </Table.Cell>
-                  </Table.Row>
-                {/each}
-                {/if}
-              {/each}
-            </Table.Body>
-          </Table.Root>
-        </div>
-      </Panel>
-
-    <!-- PLEX -->
     {:else if activeTab === 'media-players'}
       {#if draft}
         <Panel title="Plex Media Server" subtitle="Drakkar triggers a library scan automatically after publishing new media.">
@@ -3448,22 +3115,6 @@
     align-items: start;
   }
 
-  /* sidebar */
-  .tab-rail {
-    display: grid;
-    gap: 2px;
-    position: sticky;
-    top: 88px;
-  }
-
-  /* subtitle provider */
-  .sub-provider {
-    margin-top: 14px;
-    padding: 12px 14px;
-    border: 1px solid hsl(0 0% 100% / 0.06);
-    border-radius: 12px;
-    background: hsl(0 0% 100% / 0.02);
-  }
   .sub-provider-head {
     display: flex;
     justify-content: space-between;
@@ -3472,19 +3123,8 @@
   }
   .sub-provider-head strong { font-size: 13px; }
 
-  /* toggle label */
-  .toggle-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    font-size: 13px;
-    color: var(--muted-foreground);
-  }
   .toggle-label input[type="checkbox"] { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
 
-  /* provider edit cards */
-  .provider-forms { display: grid; gap: 16px; }
   .provider-edit-card {
     padding: 16px;
     border: 1px solid hsl(0 0% 100% / 0.08);
@@ -3507,42 +3147,10 @@
     border-top: 1px solid hsl(0 0% 100% / 0.06);
   }
 
-  /* icon buttons */
-  .icon-btn {
-    display: inline-grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    border: 1px solid hsl(0 0% 100% / 0.08);
-    background: transparent;
-    color: var(--muted-foreground);
-    cursor: pointer;
-    transition: background 0.1s, color 0.1s;
-  }
   .icon-btn.danger:hover { background: hsl(0 72% 51% / 0.15); color: hsl(0 96% 82%); border-color: hsl(0 72% 51% / 0.3); }
 
-  /* add button */
-  .add-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 12px;
-    padding: 10px 16px;
-    border-radius: 10px;
-    border: 1px dashed hsl(0 0% 100% / 0.15);
-    background: transparent;
-    color: var(--muted-foreground);
-    font-size: 13px;
-    cursor: pointer;
-    width: 100%;
-    justify-content: center;
-    transition: border-color 0.15s, color 0.15s;
-  }
   .add-btn:hover { border-color: color-mix(in oklch, var(--primary) 50%, transparent); color: var(--primary); }
 
-  /* shared */
-  .kv-list { display: grid; gap: 12px; }
   .kv-list div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid hsl(0 0% 100% / 0.04); }
   .kv-list div:last-child { border-bottom: none; }
   .kv-list span { color: var(--muted-foreground); font-size: 13px; }
@@ -3562,17 +3170,6 @@
   .int-row.nested { margin-left: 12px; }
   .int-info strong { display: block; font-size: 13px; }
   .int-info span   { display: block; margin-top: 3px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
-
-  /* blocklist */
-  .bl-editor {
-    display: grid;
-    gap: 12px;
-    margin-bottom: 18px;
-    padding: 14px;
-    border-radius: 16px;
-    border: 1px solid hsl(0 0% 100% / 0.06);
-    background: hsl(0 0% 100% / 0.03);
-  }
 
   .bl-editor-head {
     display: flex;
@@ -3710,18 +3307,6 @@
     font-size: 13px;
   }
 
-  .bl-reason-select {
-    height: 40px;
-    padding: 0 12px;
-    border: 1px solid hsl(0 0% 100% / 0.08);
-    border-radius: 12px;
-    background: hsl(0 0% 100% / 0.04);
-    color: var(--foreground);
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-
   .bl-table-wrap {
     overflow-x: auto;
     border: 1px solid hsl(0 0% 100% / 0.06);
@@ -3747,6 +3332,7 @@
   }
 
   :global(.bl-key-cell), :global(.bl-context-cell) { min-width: 220px; }
+  :global(.bl-key-cell) { max-width: 420px; }
   .bl-key-top, .bl-row-actions {
     display: flex;
     align-items: center;
@@ -3802,8 +3388,6 @@
   .reason-badge.reason-missing  { background: hsl(0 72% 51% / 0.15);  color: hsl(0 96% 82%); }
   .reason-badge.reason-archive  { background: hsl(38 96% 55% / 0.15); color: hsl(38 100% 72%); }
 
-  /* queue rules */
-  .queue-rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
   @media (max-width: 900px) { .queue-rules { grid-template-columns: 1fr; } }
   .rule-row { display: grid; gap: 6px; }
   .rule-label { color: var(--muted-foreground); font-size: 13px; }
@@ -3832,14 +3416,6 @@
     line-height: 1.55;
   }
 
-  /* seerr webhook */
-  .webhook-setup {
-    margin-top: 18px;
-    padding: 14px 16px;
-    border: 1px solid hsl(0 0% 100% / 0.08);
-    border-radius: 12px;
-    background: hsl(0 0% 100% / 0.03);
-  }
   .webhook-setup__header {
     display: flex;
     align-items: center;
@@ -3941,8 +3517,6 @@
     cursor: default;
   }
 
-  /* maintenance */
-  .maint-list { display: grid; gap: 10px; margin-bottom: 14px; }
   .maint-note { font-size: 13px; color: var(--muted-foreground); margin: 8px 0 0; line-height: 1.5; }
   .result-box {
     margin-top: 14px;
@@ -3955,41 +3529,9 @@
   .result-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .result-grid span { color: var(--muted-foreground); font-size: 12px; }
 
-  /* profiles */
-  .profile-list { display: grid; gap: 10px; }
-  .profile-card {
-    padding: 12px 14px;
-    border: 1px solid hsl(0 0% 100% / 0.06);
-    border-radius: 12px;
-    background: hsl(0 0% 100% / 0.03);
-  }
-  .profile-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 8px; }
-  .profile-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 11px; color: var(--muted-foreground); }
-
-  /* actions */
-  .actions-row { display: flex; justify-content: flex-end; margin-top: 14px; }
-  .action-link { font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; }
-  .action-link:hover { text-decoration: underline; }
-
-  /* redirect panels */
-  .logs-redirect, .tasks-redirect {
-    padding: 32px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    border: 1px solid hsl(0 0% 100% / 0.06);
-    border-radius: 18px;
-    background: hsl(0 0% 100% / 0.03);
-  }
-
-  /* utils */
-  .mono { font-family: 'JetBrains Mono', monospace; }
   .muted { color: var(--muted-foreground); }
   .empty { color: var(--muted-foreground); padding: 12px 0; }
 
-  /* root folders */
-  .root-folders { display: grid; gap: 10px; }
   .root-row {
     display: flex;
     align-items: center;
@@ -4002,22 +3544,11 @@
   }
   .root-path { font-size: 12px; color: var(--foreground); }
 
-  /* hardlink/symlink box */
-  .hardlink-box {
-    display: flex;
-    gap: 14px;
-    padding: 14px;
-    border-radius: 14px;
-    border: 1px solid color-mix(in oklch, var(--primary) 20%, transparent);
-    background: color-mix(in oklch, var(--primary) 6%, transparent);
-  }
   .hardlink-icon { font-size: 1.8rem; flex-shrink: 0; }
   .hardlink-box strong { display: block; font-size: 14px; margin-bottom: 6px; }
   .hardlink-box p { margin: 0 0 8px; font-size: 13px; color: var(--muted-foreground); line-height: 1.6; }
   .hardlink-box em { color: var(--primary); font-style: normal; font-weight: 600; }
 
-  /* naming patterns */
-  .naming-section { display: grid; gap: 10px; }
   .naming-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .naming-label { font-size: 12px; color: var(--muted-foreground); min-width: 120px; flex-shrink: 0; }
   .naming-token {
@@ -4035,20 +3566,6 @@
     padding-left: 130px;
   }
 
-  /* config hint */
-  .config-hint {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 14px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    border: 1px solid hsl(38 96% 55% / 0.2);
-    background: hsl(38 96% 55% / 0.08);
-    color: hsl(38 100% 72%);
-    font-size: 12px;
-  }
-
   /* responsive */
   @media (max-width: 1200px) {
     .settings-shell { grid-template-columns: 1fr; }
@@ -4064,59 +3581,6 @@
     .size-row { grid-template-columns: 1fr; }
   }
 
-  /* ── Logs tab ──────────────────────────────────────────────── */
-  .log-toolbar {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px;
-  }
-  .log-search-wrap {
-    display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px;
-    height: 40px; padding: 0 14px;
-    border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 14px;
-    background: hsl(0 0% 100% / 0.04); color: var(--muted-foreground);
-  }
-  .log-search-input {
-    flex: 1; background: transparent; border: none; outline: none;
-    color: var(--foreground); font-size: 13px;
-  }
-  .log-search-input::placeholder { color: var(--muted-foreground); }
-  .log-download-link { display: contents; }
-  .log-error { margin-bottom: 10px; padding: 10px 14px; border-radius: 12px; background: hsl(0 72% 51% / 0.15); color: hsl(0 96% 82%); font-size: 13px; }
-  .pager-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; }
-  .pager-total { font-size: 13px; color: var(--muted-foreground); }
-  .log-table-wrap { overflow-x: auto; border: 1px solid hsl(0 0% 100% / 0.08); border-radius: 18px; background: color-mix(in oklch, var(--background) 60%, transparent); }
-  :global(.log-table-wrap th) { white-space: nowrap; }
-  :global(.log-table-wrap td) { vertical-align: top; font-size: 13px; }
-  :global(.log-col-time) { width: 140px; } :global(.log-col-level) { width: 72px; } :global(.log-col-service) { width: 160px; } :global(.log-col-message) { min-width: 200px; }
-  .log-empty { padding: 32px; text-align: center; color: var(--muted-foreground); }
-  :global(.log-row-error td) { background: hsl(0 72% 51% / 0.06); }
-  :global(.log-row-warn td) { background: hsl(38 96% 55% / 0.06); }
-  .log-badge { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 10px; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: 0.06em; }
-  .log-badge-error   { background: hsl(0 72% 51% / 0.2);   color: hsl(0 96% 82%); }
-  .log-badge-warn    { background: hsl(38 96% 55% / 0.2);  color: hsl(38 100% 72%); }
-  .log-badge-info    { background: hsl(171 82% 55% / 0.15); color: hsl(171 82% 72%); }
-  .log-badge-debug   { background: color-mix(in oklch, var(--muted-foreground) 15%, transparent); color: var(--muted-foreground); }
-  .log-badge-default { background: color-mix(in oklch, var(--muted-foreground) 15%, transparent); color: var(--muted-foreground); }
-
-  /* ── Tasks tab ─────────────────────────────────────────────── */
-  .task-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .task-summary-card { padding: 14px 16px; border: 1px solid hsl(0 0% 100% / 0.06); border-radius: 18px; background: hsl(0 0% 100% / 0.03); }
-  .task-summary-value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
-  .task-summary-label { margin-top: 6px; color: var(--muted-foreground); font-size: 12px; }
-  .task-table-wrap { overflow-x: auto; }
-  :global(.task-table-wrap td) { vertical-align: top; }
-  :global(.task-table-wrap th) { font-size: 11px; text-transform: uppercase; letter-spacing: 0.18em; }
-  :global(.task-group-row) { cursor: pointer; user-select: none; }
-  :global(.task-group-row td) { padding-top: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--primary); }
-  .task-group-toggle { display: inline-flex; align-items: center; gap: 6px; }
-  .task-group-count { font-weight: 500; color: var(--muted-foreground); letter-spacing: normal; text-transform: none; }
-  .task-row-title { font-weight: 600; }
-  .task-row-sub { margin-top: 4px; color: var(--muted-foreground); font-size: 12px; }
-  .task-result { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
-  .task-result.ok { color: hsl(141 80% 68%); }
-  .task-result.fail { color: hsl(0 96% 82%); }
-  .time-cell { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 12px; }
-  .time-cell.dim { opacity: 0.4; }
-  @media (max-width: 900px) { .task-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .ordered-list { display: grid; gap: 6px; }
   .ordered-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid hsl(0 0% 100% / 0.06); background: hsl(0 0% 100% / 0.03); }
   .rank { min-width: 22px; font-size: 11px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--primary); }
@@ -4146,21 +3610,16 @@
   .editor-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
   .exclude-patterns-input { width: 100%; font-family: 'JetBrains Mono', monospace; resize: vertical; }
 
-  /* ── Quality sub-tabs ───────────────────────────────────────── */
-  .quality-sub-tabs { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: hsl(0 0% 100% / 0.04); border: 1px solid hsl(0 0% 100% / 0.06); width: fit-content; }
   .qdef-shell { display: grid; gap: 20px; }
   :global(.qdef-table td) { padding: 6px 12px; }
   .qdef-title { font-size: 13px; min-width: 180px; }
   .qdef-input { width: 90px; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
 
-  /* ── Plex OAuth ─────────────────────────────────────────────── */
-  .plex-token-row { display: flex; gap: 10px; align-items: center; }
   .plex-token-row input { flex: 1; }
   .plex-oauth-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .plex-open-link { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--primary); background: var(--primary); color: var(--primary-foreground); font-size: 13px; font-weight: 600; text-decoration: none; }
   .plex-oauth-hint { font-size: 12px; color: var(--muted-foreground); }
   .plex-cancel-btn { height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid hsl(0 0% 100% / 0.08); background: transparent; color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
   .plex-cancel-btn:hover { background: hsl(0 0% 100% / 0.08); }
-
 
 </style>

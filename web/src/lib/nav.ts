@@ -8,6 +8,8 @@ import Settings from '@lucide/svelte/icons/settings';
 import CalendarDays from '@lucide/svelte/icons/calendar-days';
 import Users from '@lucide/svelte/icons/users';
 import Captions from '@lucide/svelte/icons/captions';
+import ListChecks from '@lucide/svelte/icons/list-checks';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 
 /**
  * All primary navigation destinations, shown in the desktop sidebar and the
@@ -22,6 +24,8 @@ export const navItems = [
   { href: '/subtitles',  label: 'Subtitles',  icon: Captions },
   { href: '/health',     label: 'Health',     icon: HeartPulse },
   { href: '/services',   label: 'Services',   icon: Server },
+  { href: '/tasks',      label: 'Tasks',      icon: ListChecks },
+  { href: '/logs',       label: 'Logs',       icon: ScrollText },
   { href: '/vfs',        label: 'Files',      icon: FolderTree },
   { href: '/users',      label: 'Users',      icon: Users },
   { href: '/settings',   label: 'Settings',   icon: Settings },
