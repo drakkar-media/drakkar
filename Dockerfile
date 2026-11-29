@@ -1,11 +1,14 @@
-FROM node:22-alpine AS frontend
+FROM node:26-alpine AS frontend
 WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM postgres:16-trixie AS postgres-tools
+FROM postgres:19-trixie AS postgres-tools
+# Debian's own libpq5 lags the PGDG clients (psql then fails with undefined
+# libpq symbols), so ship the libpq that matches them.
+RUN cp -L /usr/lib/*-linux-gnu/libpq.so.5 /libpq.so.5
 
 FROM golang:1.27-trixie AS build
 WORKDIR /src
@@ -42,20 +45,24 @@ FROM debian:trixie-slim
 # the only realistic way to get a robust, well-tested container-probing
 # tool without hand-rolling MKV/EBML parsing.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates fuse3 par2 p7zip-full tzdata libstdc++6 wget ffmpeg libpq5 \
+    ca-certificates fuse3 par2 p7zip-full tzdata libstdc++6 wget ffmpeg libpq5 libreadline8t64 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=postgres-tools /usr/lib/postgresql/16/bin/pg_dump /usr/local/bin/pg_dump
-COPY --from=postgres-tools /usr/lib/postgresql/16/bin/pg_restore /usr/local/bin/pg_restore
-COPY --from=postgres-tools /usr/lib/postgresql/16/bin/psql /usr/local/bin/psql
-COPY --from=postgres-tools /usr/lib/postgresql/16/bin/dropdb /usr/local/bin/dropdb
-COPY --from=postgres-tools /usr/lib/postgresql/16/bin/createdb /usr/local/bin/createdb
+COPY --from=postgres-tools /usr/lib/postgresql/19/bin/pg_dump /usr/local/bin/pg_dump
+COPY --from=postgres-tools /usr/lib/postgresql/19/bin/pg_restore /usr/local/bin/pg_restore
+COPY --from=postgres-tools /usr/lib/postgresql/19/bin/psql /usr/local/bin/psql
+COPY --from=postgres-tools /usr/lib/postgresql/19/bin/dropdb /usr/local/bin/dropdb
+COPY --from=postgres-tools /usr/lib/postgresql/19/bin/createdb /usr/local/bin/createdb
+COPY --from=postgres-tools /libpq.so.5 /usr/local/lib/libpq.so.5
+RUN ldconfig
 COPY --from=build /out/drakkar /app/drakkar
 COPY --from=build /out/drakkar-restore /app/drakkar-restore
 COPY --from=build /src/migrations /app/migrations
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod 0755 /app/docker-entrypoint.sh
-RUN pg_dump --version | grep -q '16\.' && pg_restore --version | grep -q '16\.'
+# Every copied Postgres client must actually start: psql needs libreadline,
+# which once went missing silently and broke backup restore.
+RUN for tool in pg_dump pg_restore psql dropdb createdb; do "$tool" --version | grep -q ' 19\.' || exit 1; done
 # Soft heap target for the Go GC (not a hard cap): keeps the collector from
 # letting the heap balloon to ~2x live under heavy segment churn on a host
 # shared with the media server. Override per deployment if needed.

@@ -61,7 +61,7 @@ services:
       - "fusermount3 -uz /mnt/drakkar/vfs 2>/dev/null; umount -l /mnt/drakkar/vfs 2>/dev/null; exec rclone mount drakkar: /mnt/drakkar/vfs --uid=0 --gid=0 --allow-other --allow-non-empty --links --use-cookies --vfs-cache-mode=off --buffer-size=0M --dir-cache-time=20s"
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: drakkar_postgres
     restart: unless-stopped
     environment:
@@ -69,7 +69,9 @@ services:
       POSTGRES_USER: drakkar
       POSTGRES_PASSWORD: change-me
     volumes:
-      - ./data/postgres:/var/lib/postgresql/data
+      # Postgres 18+ images keep the cluster in /var/lib/postgresql/<major>/docker,
+      # so mount the parent. Upgrading from an older major: see README "Upgrading Postgres".
+      - ./data/postgresql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U drakkar -d drakkar"]
       interval: 10s
@@ -77,7 +79,7 @@ services:
       retries: 5
 
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9-alpine
     container_name: drakkar_valkey
     restart: unless-stopped
     volumes:
@@ -109,8 +111,8 @@ services:
     restart: unless-stopped
 
   nzbhydra2:
-    # Pinned (v9.2.0-ls113). :latest auto-upgraded and ran an 8-minute DB migration, taking search down. Bump deliberately.
-    image: lscr.io/linuxserver/nzbhydra2@sha256:aea72229164f1ebf18aa66abb3b3b688e7ea011598b785ed600732978cd18fe6
+    # Pinned (v9.3.4). :latest auto-upgraded and ran an 8-minute DB migration, taking search down. Bump deliberately.
+    image: lscr.io/linuxserver/nzbhydra2@sha256:7d272e5d458dc0d20399a28bf41efcecdfef334c5220067546ea80cf6692966a
     container_name: drakkar_nzbhydra2
     restart: unless-stopped
     ports:

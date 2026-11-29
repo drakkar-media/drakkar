@@ -171,6 +171,22 @@ Build it yourself:
 docker build -t drakkar .
 ```
 
+### Upgrading Postgres
+
+The bundled compose file uses Postgres 19, which keeps its cluster under `/var/lib/postgresql/19/docker` (the compose file mounts `./data/postgresql`). A cluster from an older major version (for example the earlier `./data/postgres` Postgres 16 directory) cannot be opened directly. Dump it, then load it into the new cluster:
+
+```bash
+docker compose stop drakkar
+docker exec drakkar_postgres pg_dumpall -U drakkar > drakkar.sql   # still on the old image
+docker compose down postgres
+# switch the postgres image/volume to the new compose file, then:
+docker compose up -d postgres
+docker exec -i drakkar_postgres psql -U drakkar -d postgres < drakkar.sql
+docker compose up -d
+```
+
+Keep the old data directory until Drakkar runs normally on the new cluster; to roll back, point the compose file at the old image and directory again.
+
 ## 🧑‍💻 Development
 
 ### Prerequisites
