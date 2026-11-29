@@ -54,11 +54,20 @@ func verifyExpectedCRC(body []byte, decoded []byte) error {
 	if !ok {
 		return nil
 	}
-	actual := crc32.ChecksumIEEE(decoded)
-	if expected, ok := parseHexUint32(line, "pcrc32"); ok && actual != expected {
-		return ErrCRCMismatch
+	// pcrc32 covers this part. crc32 covers the WHOLE file, so it may only
+	// be compared against the decoded data of a single-part post; comparing
+	// it against one part of a multipart post is a guaranteed false
+	// mismatch (and a wrongful blocklist).
+	if expected, ok := parseHexUint32(line, "pcrc32"); ok {
+		if crc32.ChecksumIEEE(decoded) != expected {
+			return ErrCRCMismatch
+		}
+		return nil
 	}
-	if expected, ok := parseHexUint32(line, "crc32"); ok && actual != expected {
+	if _, multipart := parseKeyValue(line, "part"); multipart {
+		return nil
+	}
+	if expected, ok := parseHexUint32(line, "crc32"); ok && crc32.ChecksumIEEE(decoded) != expected {
 		return ErrCRCMismatch
 	}
 	return nil

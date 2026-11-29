@@ -102,7 +102,21 @@ func ParsePartInfo(body []byte) (PartInfo, bool) {
 // e.g. parseKeyValue("=ybegin part=1 size=716833 name=...", "size") → "716833", true
 func parseKeyValue(line []byte, key string) (string, bool) {
 	needle := []byte(key + "=")
-	idx := bytes.Index(line, needle)
+	// The key must start a token: a plain substring search found "crc32="
+	// inside "pcrc32=", so the part and whole-file CRCs could be confused.
+	idx := -1
+	for from := 0; from < len(line); {
+		i := bytes.Index(line[from:], needle)
+		if i < 0 {
+			break
+		}
+		i += from
+		if i == 0 || line[i-1] == ' ' || line[i-1] == '\t' {
+			idx = i
+			break
+		}
+		from = i + 1
+	}
 	if idx < 0 {
 		return "", false
 	}

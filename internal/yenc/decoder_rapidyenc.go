@@ -77,9 +77,9 @@ func decodeArticleRapid(body []byte) ([]byte, error) {
 	if response == nil {
 		return nil, ErrMissingBegin
 	}
-	if err := verifyExpectedCRC(body, response.Data); err != nil {
-		return nil, err
-	}
+	// rapidyenc already verified pcrc32 (or crc32) while decoding and
+	// reported a mismatch through decoder.Next; recomputing CRC32 over the
+	// whole part here was a second full pass for nothing.
 	return response.Data, nil
 }
 
