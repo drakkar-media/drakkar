@@ -132,3 +132,31 @@ func (r messageIDResolver) file(storeIndex sql.NullInt32, packed []byte, legacyR
 	}
 	return unpackMessageIDs(packed, legacyRaw)
 }
+
+// StoredNZBForLibraryItem returns the NZB document of the library item's
+// current selected release, rendered as XML (rebuilt from the store when
+// the row has one), plus its file name.
+func (db *DB) StoredNZBForLibraryItem(ctx context.Context, libraryItemID int64) (fileName string, xml []byte, err error) {
+	var selectedReleaseID int64
+	err = db.SQL.QueryRowContext(ctx, `
+		select coalesce(q.selected_release_id, 0) from queue_items q
+		where q.library_item_id = $1
+		order by q.id desc limit 1`, libraryItemID).Scan(&selectedReleaseID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && selectedReleaseID == 0) {
+		return "", nil, sql.ErrNoRows
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	doc, err := db.GetStoredNZBDocument(ctx, selectedReleaseID)
+	if err != nil {
+		return "", nil, err
+	}
+	if doc.Store != nil {
+		return doc.FileName, doc.Store.ToXML(), nil
+	}
+	if len(doc.XML) == 0 {
+		return "", nil, sql.ErrNoRows
+	}
+	return doc.FileName, doc.XML, nil
+}

@@ -1324,6 +1324,32 @@
         }
       }
     },
+    "/api/library/{id}/nzb": {
+      "get": {
+        "tags": [
+          "Library"
+        ],
+        "summary": "Download the NZB of the item's current release",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "application/x-nzb attachment (rebuilt from the stored NZB)"
+          },
+          "404": {
+            "description": "No stored NZB for this item"
+          }
+        }
+      }
+    },
     "/api/library/{id}/grab-history": {
       "get": {
         "tags": [

@@ -137,6 +137,7 @@
   let episodeInfoLoading = false;
   let episodeInfoLabel = '';
   let episodeInfoData: CurrentFile | null = null;
+  let episodeInfoItemId: number | null = null;
   let subtitleModalOpen = false;
   let subtitleModalEpisodeId: number | null = null;
   let subtitleModalLabel = '';
@@ -583,6 +584,7 @@
     episodeInfoLoading = true;
     episodeInfoLabel = label;
     episodeInfoData = null;
+    episodeInfoItemId = libraryItemId;
     try {
       const result = await api.currentFile(libraryItemId);
       episodeInfoData = result.currentFile;
@@ -953,6 +955,7 @@
                     title="Manage subtitles for this movie"
                     on:click={() => openSubtitleModal(lm.id, detail?.title ?? 'this movie')}
                   ><Languages size={11} /> Subs</button>
+                  <a class="action-btn" href={`/api/library/${lm.id}/nzb`} download title="Download the NZB of the current release"><Download size={11} /> NZB</a>
                 </div>
               </div>
             {:else}
@@ -1174,8 +1177,13 @@
             <div class="grid gap-1 rounded-[14px] border border-white/[0.06] bg-white/[0.03] p-3"><span class="text-xs text-muted-foreground">Resolution</span><strong>{episodeInfoData.resolution || '—'}</strong></div>
             <div class="grid gap-1 rounded-[14px] border border-white/[0.06] bg-white/[0.03] p-3"><span class="text-xs text-muted-foreground">Score</span><strong>{episodeInfoData.score}</strong></div>
           </div>
-          <div class="inline-flex h-6 w-fit items-center rounded-lg px-2.5 text-[11px] font-semibold {episodeInfoData.subtitleLanguages?.length ? 'border border-[hsl(142_60%_45%/0.25)] bg-[hsl(142_60%_45%/0.1)] text-[hsl(142_60%_55%)]' : 'border border-white/[0.08] bg-white/[0.04] text-muted-foreground'}">
-            {episodeInfoData.subtitleLanguages?.length ? `Subtitles: ${episodeInfoData.subtitleLanguages.map((l) => l.toUpperCase()).join(', ')}` : 'No subtitles'}
+          <div class="flex items-center gap-2">
+            <div class="inline-flex h-6 w-fit items-center rounded-lg px-2.5 text-[11px] font-semibold {episodeInfoData.subtitleLanguages?.length ? 'border border-[hsl(142_60%_45%/0.25)] bg-[hsl(142_60%_45%/0.1)] text-[hsl(142_60%_55%)]' : 'border border-white/[0.08] bg-white/[0.04] text-muted-foreground'}">
+              {episodeInfoData.subtitleLanguages?.length ? `Subtitles: ${episodeInfoData.subtitleLanguages.map((l) => l.toUpperCase()).join(', ')}` : 'No subtitles'}
+            </div>
+            {#if episodeInfoItemId}
+              <a class="action-btn" href={`/api/library/${episodeInfoItemId}/nzb`} download title="Download the NZB of the current release"><Download size={11} /> NZB</a>
+            {/if}
           </div>
         </div>
       {:else}

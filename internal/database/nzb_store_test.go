@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +148,26 @@ func TestVirtualFileScopeLimitsChecksToOwnFile(t *testing.T) {
 	all, _ := db.loadNZBAllSegmentIDs(ctx, docID, nil)
 	if len(all) != 6 {
 		t.Fatalf("unscoped ids = %d, want 6", len(all))
+	}
+}
+
+func TestStoredNZBForLibraryItemRebuildsXMLFromStore(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	key := "nzb-download-test:" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	store := &nzbstore.Store{Head: []nzbstore.Meta{{Type: "password", Value: "pw"}}, Files: []nzbstore.File{{Subject: "s", Groups: []string{"g"}, Segments: []nzbstore.Segment{{Number: 1, Bytes: 10, ID: "a@x"}}}}}
+	snapshot, err := db.CreateImportedNZB(ctx, ImportedNZB{FileName: "movie.nzb", Store: store, IdempotencyKey: key, Files: []ImportedNZBFile{{FileName: "movie.mkv", Subject: "s", FileSizeBytes: 60 << 20, Segments: []ImportedNZBSegment{{Number: 1, MessageID: "a@x"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, snapshot.LibraryItemID)
+	})
+	name, xml, err := db.StoredNZBForLibraryItem(ctx, snapshot.LibraryItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "movie.nzb" || !strings.Contains(string(xml), "a@x") || !strings.Contains(string(xml), `<meta type="password">pw</meta>`) {
+		t.Fatalf("name %q xml %s", name, xml)
 	}
 }

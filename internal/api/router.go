@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -2695,6 +2696,36 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	}))
 
 	// ── Grab history ────────────────────────────────────────────────────────────
+	// Download the NZB behind a library item's current release (backup,
+	// debugging, handing a release to another tool).
+	r.Get("/api/library/{id}/nzb", func(w http.ResponseWriter, r *http.Request) {
+		src, ok := healthRepo.(interface {
+			StoredNZBForLibraryItem(ctx context.Context, libraryItemID int64) (string, []byte, error)
+		})
+		if !ok {
+			respondError(w, http.StatusNotImplemented, errors.New("nzb download unavailable"))
+			return
+		}
+		id, ok := parseInt64URLParam(w, r, "id")
+		if !ok {
+			return
+		}
+		name, xml, err := src.StoredNZBForLibraryItem(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			respondError(w, http.StatusNotFound, errors.New("no stored NZB for this item"))
+			return
+		}
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !strings.HasSuffix(strings.ToLower(name), ".nzb") {
+			name += ".nzb"
+		}
+		w.Header().Set("Content-Type", "application/x-nzb")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
+		_, _ = w.Write(xml)
+	})
 	r.Get("/api/library/{id}/grab-history", func(w http.ResponseWriter, r *http.Request) {
 		if profilesRepo == nil {
 			respondJSON(w, http.StatusOK, map[string]any{"items": []any{}})
