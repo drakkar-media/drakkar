@@ -306,3 +306,20 @@ func TestPooledSourceKeepsSessionOnMissingBody(t *testing.T) {
 		t.Fatalf("missing-article BODY must not discard sessions: created=%d (warmed %d) closed=%d", created.Load(), warmed, closed.Load())
 	}
 }
+
+func TestPooledSourceClosedPoolDiscardsReturnedSession(t *testing.T) {
+	var closed atomic.Int32
+	pool := NewPooledSource(context.Background(), func(ctx context.Context) (BodySession, error) {
+		return &missingBodySession{closed: &closed}, nil
+	}, 2)
+	session, err := pool.acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	before := closed.Load()
+	pool.release(session)
+	if closed.Load() != before+1 {
+		t.Fatal("a session returned to a closed pool must be closed, not parked")
+	}
+}

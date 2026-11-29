@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/observability"
@@ -105,6 +106,8 @@ type PooledSource struct {
 	hedges  int
 	latency latencyWindow
 
+	closed atomic.Bool
+
 	cancel context.CancelFunc
 }
 
@@ -163,6 +166,7 @@ func NewPooledSourceReserved(ctx context.Context, factory SessionFactory, maxOpe
 // simply discarded by whichever caller currently holds them via their own
 // normal release/discard path.
 func (p *PooledSource) Close() {
+	p.closed.Store(true)
 	p.cancel()
 	p.DrainIdle()
 }
@@ -489,6 +493,14 @@ func (p *PooledSource) acquire(ctx context.Context) (BodySession, error) {
 // idle buffer is momentarily full (the buffer is sized with slack for
 // sweepOnce, so this should be rare in steady state).
 func (p *PooledSource) release(session BodySession) {
+	// A pool closed while this session was checked out (pipeline rebuild
+	// after a settings or route change) must not take it back: nobody
+	// drains the closed pool again, so it stayed connected on the old route
+	// and counted against the provider's connection limit.
+	if p.closed.Load() {
+		p.discard(session)
+		return
+	}
 	select {
 	case p.idle <- pooledSession{session: session, idleSince: time.Now()}:
 	default:

@@ -2,6 +2,7 @@ package privacy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -50,6 +51,10 @@ type Manager struct {
 	// drainFns are invoked after every successful Reload so pooled NNTP
 	// connections dialed under the previous route don't linger indefinitely.
 	drainFns []func()
+
+	// generation counts route switches; every connection remembers the one
+	// it was dialed under (see routeConn).
+	generation atomic.Uint64
 }
 
 // NewManager creates a Manager pre-initialized to ModeDirect so callers have
@@ -127,6 +132,7 @@ func (m *Manager) Reload(ctx context.Context, cfg Config) error {
 	}
 
 	old := m.state.Swap(candidate)
+	m.generation.Add(1)
 
 	m.mu.Lock()
 	transports := append([]*http.Transport(nil), m.transports...)
@@ -153,7 +159,44 @@ func (m *Manager) DialContext(ctx context.Context, network, address string) (net
 	if st.dialer == nil {
 		return nil, fmt.Errorf("privacy: %s route unavailable: %w", st.mode, st.initErr)
 	}
-	return st.dialer.DialContext(ctx, network, address)
+	gen := m.generation.Load()
+	conn, err := st.dialer.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return &routeConn{Conn: conn, mgr: m, gen: gen}, nil
+}
+
+// ErrRouteChanged is returned by a connection used after the privacy route
+// it was dialed on has been replaced.
+var ErrRouteChanged = errors.New("privacy: route changed; connection closed")
+
+// routeConn refuses I/O once the route it was dialed on has been replaced.
+// Reload only closes idle pooled connections; one busy during the switch
+// went back into its HTTP or NNTP pool afterwards and later traffic reused
+// it on the OLD route (Direct after enabling the VPN, until it idled out).
+type routeConn struct {
+	net.Conn
+	mgr *Manager
+	gen uint64
+}
+
+func (c *routeConn) stale() bool { return c.mgr.generation.Load() != c.gen }
+
+func (c *routeConn) Read(p []byte) (int, error) {
+	if c.stale() {
+		_ = c.Conn.Close()
+		return 0, ErrRouteChanged
+	}
+	return c.Conn.Read(p)
+}
+
+func (c *routeConn) Write(p []byte) (int, error) {
+	if c.stale() {
+		_ = c.Conn.Close()
+		return 0, ErrRouteChanged
+	}
+	return c.Conn.Write(p)
 }
 
 // Transport returns a new *http.Transport whose dials always go through the
@@ -211,6 +254,7 @@ func (m *Manager) ReloadFailClosed(ctx context.Context, cfg Config) error {
 		return nil
 	}
 	old := m.state.Swap(&managerState{mode: cfg.Mode, cfg: cfg, initErr: err})
+	m.generation.Add(1)
 	m.mu.Lock()
 	transports := append([]*http.Transport(nil), m.transports...)
 	drains := append([]func(){}, m.drainFns...)

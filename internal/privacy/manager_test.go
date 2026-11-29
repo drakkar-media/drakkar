@@ -2,6 +2,8 @@ package privacy
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -216,5 +218,37 @@ func TestReloadFailClosedBlocksInsteadOfDirect(t *testing.T) {
 	}
 	if err := m.ReloadFailClosed(context.Background(), Config{Mode: ModeDirect}); err != nil || m.Failed() {
 		t.Fatalf("switching to direct must recover: %v failed=%v", err, m.Failed())
+	}
+}
+
+func TestConnectionsFromAnOldRouteStopWorkingAfterReload(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(c, c) }()
+		}
+	}()
+	m := NewManager()
+	conn, err := m.DialContext(context.Background(), "tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ReloadFailClosed(context.Background(), Config{Mode: ModeWireGuard}); err == nil {
+		t.Fatal("expected failure")
+	}
+	if _, err := conn.Write([]byte("y")); !errors.Is(err, ErrRouteChanged) {
+		t.Fatalf("write on an old-route connection = %v, want ErrRouteChanged", err)
 	}
 }
