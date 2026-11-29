@@ -290,7 +290,20 @@ func (m *Manager) Status() Status {
 	case st.mode == ModeSOCKS5:
 		s.State = "connected"
 	case st.mode == ModeWireGuard:
-		s.State = "connected"
+		// "connected" only with a recent handshake: wrong keys or a dead
+		// peer used to show as connected because the device was merely up.
+		hs := st.wgTunnel.LastHandshake()
+		switch {
+		case hs.IsZero():
+			s.State = "connecting"
+		case time.Since(hs) > 3*time.Minute:
+			s.State = "disconnected"
+		default:
+			s.State = "connected"
+		}
+		if !hs.IsZero() {
+			s.LastHandshake = &hs
+		}
 	}
 	if st.wgConfig != nil {
 		summary := st.wgConfig.Summary()

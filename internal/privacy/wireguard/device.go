@@ -335,3 +335,29 @@ func tunnelResolver(t *Tunnel, servers []netip.Addr) *net.Resolver {
 		},
 	}
 }
+
+// LastHandshake returns the most recent completed handshake with any peer
+// (zero if none yet), read from the device.
+func (t *Tunnel) LastHandshake() time.Time {
+	if t == nil || t.dev == nil {
+		return time.Time{}
+	}
+	dump, err := t.dev.IpcGet()
+	if err != nil {
+		return time.Time{}
+	}
+	var latest time.Time
+	for _, line := range strings.Split(dump, "\n") {
+		v, ok := strings.CutPrefix(line, "last_handshake_time_sec=")
+		if !ok {
+			continue
+		}
+		var sec int64
+		if _, err := fmt.Sscan(v, &sec); err == nil && sec > 0 {
+			if ts := time.Unix(sec, 0); ts.After(latest) {
+				latest = ts
+			}
+		}
+	}
+	return latest
+}

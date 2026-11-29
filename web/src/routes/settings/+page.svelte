@@ -872,6 +872,7 @@
       fullSettings = saved;
       draft = cloneSettings(saved);
       toastSuccess('Settings saved');
+      api.getPrivacyStatus().then((s) => (privacyStatus = s)).catch(() => {});
     } catch (e) {
       toastError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2899,7 +2900,7 @@
             </label>
             <label class="flag-row">
               <input type="radio" name="privacy-mode" value="wireguard" bind:group={draft.privacy.mode} />
-              <div><strong>WireGuard VPN</strong><span>In-process userspace WireGuard tunnel. No separate VPN container required.</span></div>
+              <div><strong>WireGuard VPN</strong><span>A WireGuard tunnel inside Drakkar (the container needs NET_ADMIN and /dev/net/tun). Only Usenet and indexer connections use it; never falls back to Direct. NZBHydra2's own indexer searches are not routed in this mode.</span></div>
             </label>
           </div>
           <p class="field-hint">Applies immediately after Save — no restart required.</p>
@@ -2974,7 +2975,7 @@
                 <Button kind="ghost" on:click={() => { wireguardImportOpen = true; wireguardImportText = ''; }}>
                   <Upload size={14} /> Paste / Upload .conf
                 </Button>
-                {#if draft.privacy.wireguard.configText}<span class="field-hint-inline">A configuration is already saved. Import a new one to replace it.</span>{/if}
+                {#if privacyStatus?.wireguard}<span class="field-hint-inline">A configuration is already saved. Import a new one to replace it.</span>{/if}
               </div>
             {:else}
               <textarea id="wg-import" class="settings-import-textarea" bind:value={wireguardImportText} rows={10}
@@ -3026,11 +3027,17 @@
                 <StatusPill tone={privacyTestResult.ok ? 'ok' : 'danger'}>{privacyTestResult.ok ? 'Reachable' : 'Unreachable'}</StatusPill>
               {/if}
               {#if privacyStatus}
-                <StatusPill tone={privacyStatus.mode === 'direct' ? 'neutral' : privacyStatus.status === 'error' ? 'danger' : 'ok'}>
+                <StatusPill tone={privacyStatus.mode === 'direct' ? 'neutral' : privacyStatus.status === 'error' ? 'danger' : privacyStatus.status === 'connected' ? 'ok' : 'warn'}>
                   {privacyStatus.mode} — {privacyStatus.status}
                 </StatusPill>
+                {#if privacyStatus.lastHandshake}
+                  <span class="field-hint-inline">last handshake {new Date(privacyStatus.lastHandshake).toLocaleTimeString()}</span>
+                {/if}
               {/if}
             </div>
+            {#if privacyStatus?.status === 'error' && privacyStatus.error}
+              <p class="field-hint" style="color: hsl(var(--status-failed))">Route unavailable — Usenet and indexer traffic is blocked (never sent direct) until this is fixed: {privacyStatus.error}</p>
+            {/if}
           </div>
         {/if}
 

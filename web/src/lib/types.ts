@@ -694,6 +694,8 @@ export type PrivacyStatus = {
   protectedTraffic: string[];
   endpoint?: string;
   error?: string;
+  /** Newest WireGuard handshake (ISO time); absent until the first one. */
+  lastHandshake?: string;
   wireguard?: {
     interfaceAddress?: string[];
     dns?: string[];

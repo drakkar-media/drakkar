@@ -1,5 +1,7 @@
 package privacy
 
+import "time"
+
 // Status is the read-only runtime view of the active privacy route,
 // returned by GET /api/settings/privacy/status. Never carries secrets.
 type Status struct {
@@ -9,6 +11,8 @@ type Status struct {
 	Endpoint         string           `json:"endpoint,omitempty"`
 	Error            string           `json:"error,omitempty"`
 	WireGuard        *WireGuardStatus `json:"wireguard,omitempty"`
+	// LastHandshake is the newest WireGuard handshake (wireguard mode only).
+	LastHandshake *time.Time `json:"lastHandshake,omitempty"`
 }
 
 // WireGuardStatus is the sanitized (no key material) WireGuard summary.

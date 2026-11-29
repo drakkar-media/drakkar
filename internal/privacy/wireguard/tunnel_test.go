@@ -192,6 +192,9 @@ func TestWireGuardTunnelTrafficTraversesRealHandshake(t *testing.T) {
 	if string(buf) != string(msg) {
 		t.Fatalf("echo mismatch: got %q", buf)
 	}
+	if tunnel.LastHandshake().IsZero() {
+		t.Fatal("LastHandshake must report the completed handshake")
+	}
 }
 
 // TestTunnelLifecycleRepeatedStartStop confirms repeated Start/Close cycles

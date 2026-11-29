@@ -2188,8 +2188,15 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 		// "test what's currently running", not "test this blank candidate"
 		// (which would otherwise fail to even parse). Probe the live active
 		// route instead of building a new one from incomplete data.
-		testingActiveModeWithoutFreshSecret := mode == privacyMgr.Mode() && ((mode == privacy.ModeWireGuard && strings.TrimSpace(body.WireGuard.ConfigText) == "") ||
-			(mode == privacy.ModeSOCKS5 && strings.TrimSpace(body.SOCKS5.Password) == "" && strings.TrimSpace(body.SOCKS5.Username) != ""))
+		// The UI never receives saved secrets, so a blank one means "the
+		// saved one". WireGuard without new config text tests the active
+		// tunnel. SOCKS5 tests the submitted host/port/user with the saved
+		// password -- probing the active route instead reported the OLD
+		// proxy as reachable after the host or user had been changed.
+		testingActiveModeWithoutFreshSecret := mode == privacyMgr.Mode() && mode == privacy.ModeWireGuard && strings.TrimSpace(body.WireGuard.ConfigText) == ""
+		if mode == privacy.ModeSOCKS5 && strings.TrimSpace(body.SOCKS5.Password) == "" && strings.TrimSpace(body.SOCKS5.Username) != "" {
+			body.SOCKS5.Password = privacyMgr.CurrentConfig().SOCKS5.Password
+		}
 
 		var testErr error
 		if testingActiveModeWithoutFreshSecret {
