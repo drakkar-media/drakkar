@@ -62,4 +62,3 @@ func unpackMessageIDs(packed []byte, legacyRaw string) ([]string, error) {
 	}
 	return out, nil
 }
-

@@ -46,4 +46,3 @@ func decompressNZBXML(src []byte) ([]byte, error) {
 	}
 	return out, nil
 }
-
