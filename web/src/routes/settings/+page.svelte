@@ -1479,6 +1479,15 @@
             </div>
           </Panel>
 
+          <Panel title="Watch Folder" subtitle="NZB files dropped here are imported automatically (path inside the Drakkar container). Imported files move to .imported/, failures to .failed/.">
+            <div class="form-grid">
+              <label class="form-field">
+                <span>Folder <small class="field-hint-inline">(empty = off)</small></span>
+                <input type="text" bind:value={draft.library.watchDir} placeholder="/app/data/watch" autocomplete="off" />
+              </label>
+            </div>
+          </Panel>
+
           <Panel title="Default Quality Profiles" subtitle="Fallback profiles used when Seerr doesn't specify one.">
             <div class="form-grid">
               <label class="form-field">

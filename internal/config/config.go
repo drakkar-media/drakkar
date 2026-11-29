@@ -292,6 +292,9 @@ type MetadataConfig struct {
 type LibraryConfig struct {
 	DefaultMovieProfile string `json:"defaultMovieProfile"`
 	DefaultTvProfile    string `json:"defaultTvProfile"`
+	// WatchDir, when set, is polled for dropped *.nzb files to import
+	// (moved to .imported/ or .failed/ afterwards). Empty disables it.
+	WatchDir string `json:"watchDir,omitempty"`
 }
 
 // APIKeyConfig wraps a single API key credential for a metadata provider.

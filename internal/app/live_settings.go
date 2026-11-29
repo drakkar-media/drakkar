@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/api"
@@ -415,6 +416,7 @@ type liveSettingsController struct {
 	jellyfinClient *jellyfin.Client
 	notifier       *notifications.Notifier
 	rcloneClient   *rclone.Client
+	watchDir       *atomic.Pointer[string]
 }
 
 // ApplySettings pushes cfg into every live component this controller
@@ -431,6 +433,10 @@ func (c *liveSettingsController) ApplySettings(ctx context.Context, cfg config.S
 		return nil
 	}
 	observability.SetGlobalLevel(observability.Level(cfg.Logging.Level))
+	if c.watchDir != nil {
+		dir := cfg.Library.WatchDir
+		c.watchDir.Store(&dir)
+	}
 	if c.privacyMgr != nil {
 		if err := c.privacyMgr.Reload(ctx, privacyManagerConfig(cfg.Privacy)); err != nil {
 			return fmt.Errorf("privacy routing: %w", err)

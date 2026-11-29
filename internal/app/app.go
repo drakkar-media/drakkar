@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -838,6 +839,11 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	}
 	taskScheduleSvc := &taskScheduleStatusService{db: db, tvRssSyncIntervalMinutes: cfg.Indexer.TvRssSyncIntervalMinutes, movieRssSyncIntervalMinutes: cfg.Indexer.MovieRssSyncIntervalMinutes}
 	recentTaskMgr := newRecurringTaskManager(ctx, logger)
+	watchDir := &atomic.Pointer[string]{}
+	initialWatchDir := cfg.Library.WatchDir
+	watchDir.Store(&initialWatchDir)
+	go runWatchFolder(ctx, watchDir, queueSvc.ImportNZBPath, logger)
+
 	liveSettings := &liveSettingsController{
 		rt:             rt,
 		startedAt:      startedAt,
@@ -858,6 +864,7 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 		rcloneClient:   rcloneClient,
 		articleSrc:     dynamicArticleSrc,
 		readAhead:      db.ReadAhead,
+		watchDir:       watchDir,
 	}
 
 	backupSvc := systembackup.NewService(rt.SettingsPath, func() {

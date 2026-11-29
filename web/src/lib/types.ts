@@ -648,7 +648,7 @@ export type FullSettings = {
   };
   plex: { url: string; token: string; sectionKey: string };
   jellyfin: { url: string; apiKey: string };
-  library: { defaultMovieProfile: string; defaultTvProfile: string };
+  library: { defaultMovieProfile: string; defaultTvProfile: string; watchDir?: string };
   indexer: {
     tvRssSyncIntervalMinutes: number;
     movieRssSyncIntervalMinutes: number;
