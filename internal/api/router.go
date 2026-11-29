@@ -425,6 +425,10 @@ var updateChecker = &version.UpdateChecker{}
 
 func Router(status StatusService, queue QueueService, workflowSvc WorkflowService, publication PublicationService, maintenance MaintenanceService, cacheSvc CacheService, subtitleSvc SubtitleService, blocklistSvc BlocklistService, probeSvc IntegrationProbeService, catalogSvc CatalogService, broker *EventBroker, healthRepo HealthRepository, streamsProvider StreamsProvider, profilesRepo ProfilesRepository, taskSchedules TaskScheduleProvider, policySvc PolicyService, plexClient *plex.Client, jellyfinClient *jellyfin.Client, settingsSvc SettingsService, privacyMgr *privacy.Manager, indexerLister IndexerLister, userRepo UserRepository, speedTestSvc SpeedTestService, metricsProvider ...MetricsProvider) chi.Router {
 	r := chi.NewRouter()
+	if privacyMgr != nil {
+		dial := privacyMgr.DialContext
+		protectedDial.Store(&dial)
+	}
 	requestSecurity := auth.RequestSecurityConfig{}
 	if status != nil {
 		requestSecurity = status.Status().requestSecurity

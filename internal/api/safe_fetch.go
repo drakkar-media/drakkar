@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/drakkar-media/drakkar/internal/config"
@@ -107,8 +108,20 @@ func trustedFetchAuthorities(rawURLs []string) map[string]struct{} {
 // rebinding: the name can resolve to a public IP for the check and a
 // private one for the real connection a moment later. Resolving once here
 // and dialing the validated IP directly closes that gap.
+//
+// Connections to anything but a trusted upstream go through the privacy
+// route (protectedDial) when one is configured: these are NZB downloads from
+// indexers, the same traffic HTTPNZBFetcher routes, and fetching them
+// directly exposed the real IP to the indexer whenever SOCKS5/WireGuard was
+// on. Trusted upstreams (NZBHydra2 on the LAN) stay direct, the same
+// deliberate exception the indexer client makes. A broken privacy route
+// fails the fetch rather than falling back to a direct connection.
 func safeFetchClient(trustedUpstreamURLs []string) *http.Client {
 	dialer := &net.Dialer{Timeout: safeFetchDialTimeout}
+	external := dialer.DialContext
+	if d := protectedDial.Load(); d != nil {
+		external = *d
+	}
 	trustedAuthorities := trustedFetchAuthorities(trustedUpstreamURLs)
 	return &http.Client{
 		Timeout: safeFetchTimeout,
@@ -119,13 +132,17 @@ func safeFetchClient(trustedUpstreamURLs []string) *http.Client {
 					return nil, err
 				}
 				_, trusted := trustedAuthorities[fetchAuthority(host, port)]
+				dial := external
+				if trusted {
+					dial = dialer.DialContext
+				}
 				if ip := net.ParseIP(host); ip != nil {
 					if !trusted {
 						if err := rejectSSRFIP(ip); err != nil {
 							return nil, err
 						}
 					}
-					return dialer.DialContext(ctx, network, addr)
+					return dial(ctx, network, addr)
 				}
 				ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
 				if err != nil {
@@ -141,11 +158,15 @@ func safeFetchClient(trustedUpstreamURLs []string) *http.Client {
 						}
 					}
 				}
-				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+				return dial(ctx, network, net.JoinHostPort(ips[0].String(), port))
 			},
 		},
 	}
 }
+
+// protectedDial, when set (Router does so from the privacy manager), is the
+// dialer for external fetches; see safeFetchClient.
+var protectedDial atomic.Pointer[func(ctx context.Context, network, addr string) (net.Conn, error)]
 
 // fetchRemoteURL performs a GET on rawURL with SSRF protection (validated at
 // actual connection time, not just at an earlier hostname lookup), a request
