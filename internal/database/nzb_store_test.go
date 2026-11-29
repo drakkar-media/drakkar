@@ -50,11 +50,11 @@ func TestNZBStoreReadPathMatchesLegacyColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	before, err := db.loadNZBAllSegmentIDs(ctx, docID)
+	before, err := db.loadNZBAllSegmentIDs(ctx, docID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pairsBefore, err := db.loadNZBFirstLastSegmentPairs(ctx, docID)
+	pairsBefore, err := db.loadNZBFirstLastSegmentPairs(ctx, docID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,11 +78,11 @@ func TestNZBStoreReadPathMatchesLegacyColumns(t *testing.T) {
 	if _, err := db.SQL.ExecContext(ctx, `update nzb_files set message_ids = '{}', message_ids_packed = null where nzb_document_id = $1`, docID); err != nil {
 		t.Fatal(err)
 	}
-	after, err := db.loadNZBAllSegmentIDs(ctx, docID)
+	after, err := db.loadNZBAllSegmentIDs(ctx, docID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pairsAfter, err := db.loadNZBFirstLastSegmentPairs(ctx, docID)
+	pairsAfter, err := db.loadNZBFirstLastSegmentPairs(ctx, docID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,5 +101,51 @@ func TestNZBStoreReadPathMatchesLegacyColumns(t *testing.T) {
 	}
 	if before[0] != "Show.S01E01.mkv-seg0@x" {
 		t.Fatalf("wrong file mapped: %v", before[:1])
+	}
+}
+
+// A season pack's episodes share one document; a check scoped to one
+// episode's virtual file must only cover that episode's articles.
+func TestVirtualFileScopeLimitsChecksToOwnFile(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	key := "vf-scope-test:" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	var files []ImportedNZBFile
+	for i, name := range []string{"Show.S01E01.mkv", "Show.S01E02.mkv"} {
+		f := ImportedNZBFile{StoreIndex: i, FileName: name, Subject: `"` + name + `" yEnc`, FileSizeBytes: 60 << 20}
+		for j := 0; j < 3; j++ {
+			f.Segments = append(f.Segments, ImportedNZBSegment{Number: j + 1, MessageID: name + strconv.Itoa(j) + "@x"})
+		}
+		files = append(files, f)
+	}
+	snapshot, err := db.CreateImportedNZB(ctx, ImportedNZB{FileName: "pack.nzb", XML: []byte("<nzb/>"), IdempotencyKey: key, Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, snapshot.LibraryItemID)
+	})
+	var docID, vfID int64
+	if err := db.SQL.QueryRowContext(ctx, `
+		select nd.id, vf.id from nzb_documents nd
+		join queue_items q on q.selected_release_id = nd.selected_release_id
+		join virtual_files vf on vf.selected_release_id = nd.selected_release_id and vf.file_name = 'Show.S01E02.mkv'
+		where q.id = $1`, snapshot.QueueItemID).Scan(&docID, &vfID); err != nil {
+		t.Fatal(err)
+	}
+	scope, err := db.virtualFileScope(ctx, vfID)
+	if err != nil || scope == nil {
+		t.Fatalf("scope = %v, %v", scope, err)
+	}
+	ids, err := db.loadNZBAllSegmentIDs(ctx, docID, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 3 || ids[0] != "Show.S01E02.mkv0@x" {
+		t.Fatalf("scoped ids = %v, want only episode 2's", ids)
+	}
+	all, _ := db.loadNZBAllSegmentIDs(ctx, docID, nil)
+	if len(all) != 6 {
+		t.Fatalf("unscoped ids = %d, want 6", len(all))
 	}
 }

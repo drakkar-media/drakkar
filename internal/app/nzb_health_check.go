@@ -328,11 +328,11 @@ func runDeepHealthCandidates(ctx context.Context, db *database.DB, workflowSvc *
 			continue
 		}
 		checkCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		err := db.StrictCheckFirstSegments(checkCtx, c.NZBDocumentID)
+		err := db.StrictCheckFirstSegments(checkCtx, c.NZBDocumentID, c.VirtualFileID)
 		cancel()
 		if err == nil && shouldRunFullSegmentCheck(now, c) {
 			fullCtx, fullCancel := context.WithTimeout(ctx, fullSegmentCheckTimeout)
-			err = db.StrictCheckAllSegments(fullCtx, c.NZBDocumentID)
+			err = db.StrictCheckAllSegments(fullCtx, c.NZBDocumentID, c.VirtualFileID)
 			fullCancel()
 		}
 		if err != nil && isTransientHealthCheckErr(err) {

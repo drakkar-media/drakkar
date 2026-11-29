@@ -78,7 +78,7 @@ func (r *readFailureRechecker) recheck(virtualFileID int64) {
 	}
 	r.logger.Warn().Int64("libraryItemId", c.LibraryItemID).Str("title", c.Title).
 		Msg("health check: playback hit a missing article — running full segment check now")
-	checkErr := r.db.StrictCheckAllSegments(ctx, c.NZBDocumentID)
+	checkErr := r.db.StrictCheckAllSegments(ctx, c.NZBDocumentID, c.VirtualFileID)
 	if checkErr == nil || isTransientHealthCheckErr(checkErr) {
 		return
 	}

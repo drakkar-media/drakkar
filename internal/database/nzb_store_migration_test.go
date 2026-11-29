@@ -61,7 +61,7 @@ func TestMigrateNZBDocumentToStore(t *testing.T) {
 		where q.id = $1`, snapshot.QueueItemID).Scan(&docID); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := db.loadNZBAllSegmentIDs(ctx, docID)
+	before, _ := db.loadNZBAllSegmentIDs(ctx, docID, nil)
 
 	build := func([]byte) (*nzbstore.Store, error) {
 		return &nzbstore.Store{Files: []nzbstore.File{{Subject: `"Movie.mkv" yEnc`, Groups: []string{"g"}, Segments: []nzbstore.Segment{{Number: 1, Bytes: 9, ID: "m1@x"}, {Number: 2, Bytes: 9, ID: "m2@x"}}}}}, nil
@@ -75,7 +75,7 @@ func TestMigrateNZBDocumentToStore(t *testing.T) {
 	}
 	db.storeLRUCache().items = map[int64]*list.Element{} // force a reload from the database
 	db.storeLRUCache().order.Init()
-	after, err := db.loadNZBAllSegmentIDs(ctx, docID)
+	after, err := db.loadNZBAllSegmentIDs(ctx, docID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

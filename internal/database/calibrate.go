@@ -65,13 +65,14 @@ const maxTrustedDirectNZBShrinkPercent = 10
 // post propagates as a whole, so confirming its first and last piece are
 // both reachable is a reasonable reachability signal without walking every
 // file in between.
-func (db *DB) loadNZBFirstLastSegmentPairs(ctx context.Context, nzbDocumentID int64) ([]segmentPair, error) {
+func (db *DB) loadNZBFirstLastSegmentPairs(ctx context.Context, nzbDocumentID int64, scope fileScope) ([]segmentPair, error) {
 	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := db.SQL.QueryContext(ctx, `
 		SELECT
+		    nf.id,
 		    nf.subject,
 		    nf.message_ids_packed,
 		    coalesce(nf.message_ids::text, '{}'),
@@ -89,14 +90,15 @@ func (db *DB) loadNZBFirstLastSegmentPairs(ctx context.Context, nzbDocumentID in
 	defer rows.Close()
 	var qualifying []segmentPair
 	for rows.Next() {
+		var nzbFileID int64
 		var subject string
 		var packed []byte
 		var raw string
 		var storeIndex sql.NullInt32
-		if err := rows.Scan(&subject, &packed, &raw, &storeIndex); err != nil {
+		if err := rows.Scan(&nzbFileID, &subject, &packed, &raw, &storeIndex); err != nil {
 			return nil, err
 		}
-		if !shouldValidateNZBSubject(subject) {
+		if !shouldValidateNZBSubject(subject) || !scope.includes(nzbFileID, subject) {
 			continue
 		}
 		ids, err := resolver.file(storeIndex, packed, raw)
@@ -185,7 +187,7 @@ func (db *DB) PreflightCheckFirstSegments(ctx context.Context, nzbDocumentID int
 	if !ok || checker == nil {
 		return nil // NNTP fetcher not available; skip preflight
 	}
-	pairs, err := db.loadNZBFirstLastSegmentPairs(ctx, nzbDocumentID)
+	pairs, err := db.loadNZBFirstLastSegmentPairs(ctx, nzbDocumentID, nil)
 	if err != nil {
 		return err
 	}
@@ -313,13 +315,20 @@ func (db *DB) loadNZBInteriorSampleSegments(ctx context.Context, nzbDocumentID i
 // when the fetcher supports it, verifying the first segment's own yEnc
 // header actually places it near the start of its file (see
 // SegmentPositionSizer).
-func (db *DB) StrictCheckFirstSegments(ctx context.Context, nzbDocumentID int64) error {
+//
+// virtualFileID > 0 limits the check to the files that virtual file reads
+// from (see virtualFileScope); 0 checks the whole document.
+func (db *DB) StrictCheckFirstSegments(ctx context.Context, nzbDocumentID, virtualFileID int64) error {
 	sizer, ok := db.SegmentFetcher.(SegmentSizer)
 	if !ok || sizer == nil {
 		return nil
 	}
 	posSizer, _ := db.SegmentFetcher.(SegmentPositionSizer)
-	pairs, err := db.loadNZBFirstLastSegmentPairs(ctx, nzbDocumentID)
+	scope, err := db.virtualFileScope(ctx, virtualFileID)
+	if err != nil {
+		return err
+	}
+	pairs, err := db.loadNZBFirstLastSegmentPairs(ctx, nzbDocumentID, scope)
 	if err != nil {
 		return err
 	}
@@ -921,13 +930,13 @@ const fullSegmentCheckConcurrency = 4
 // loadNZBAllSegmentIDs returns every message ID of every file in the NZB that
 // matters for playback (same subject filter as the first/last check), in
 // file then segment order.
-func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64) ([]string, error) {
+func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64, scope fileScope) ([]string, error) {
 	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := db.SQL.QueryContext(ctx, `
-		SELECT nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}'), nf.store_file_index
+		SELECT nf.id, nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}'), nf.store_file_index
 		FROM nzb_files nf
 		WHERE nf.nzb_document_id = $1
 		ORDER BY nf.id ASC`, nzbDocumentID)
@@ -937,14 +946,15 @@ func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64) ([]
 	defer rows.Close()
 	var all []string
 	for rows.Next() {
+		var nzbFileID int64
 		var subject string
 		var packed []byte
 		var raw string
 		var storeIndex sql.NullInt32
-		if err := rows.Scan(&subject, &packed, &raw, &storeIndex); err != nil {
+		if err := rows.Scan(&nzbFileID, &subject, &packed, &raw, &storeIndex); err != nil {
 			return nil, err
 		}
-		if !shouldValidateNZBSubject(subject) {
+		if !shouldValidateNZBSubject(subject) || !scope.includes(nzbFileID, subject) {
 			continue
 		}
 		ids, err := resolver.file(storeIndex, packed, raw)
@@ -966,12 +976,21 @@ func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64) ([]
 //
 // The returned error is sanitizedSegmentErr-shaped and so blocklist-safe, and
 // does NOT satisfy isTransientHealthCheckErr (it carries "status 430").
-func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID int64) error {
+//
+// virtualFileID > 0 limits the check to the files that virtual file reads
+// from: episodes fulfilled from a season pack share the pack's document, so
+// a whole-document check failed (and unpublished) every episode for a hole
+// in just one of them, at N times the STATs.
+func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID, virtualFileID int64) error {
 	checker, ok := db.SegmentFetcher.(SegmentChecker)
 	if !ok || checker == nil {
 		return nil
 	}
-	ids, err := db.loadNZBAllSegmentIDs(ctx, nzbDocumentID)
+	scope, err := db.virtualFileScope(ctx, virtualFileID)
+	if err != nil {
+		return err
+	}
+	ids, err := db.loadNZBAllSegmentIDs(ctx, nzbDocumentID, scope)
 	if err != nil {
 		return err
 	}
@@ -1032,4 +1051,78 @@ func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID int64) e
 	}
 	// Cut short by the caller's deadline: not a verdict either way.
 	return parent.Err()
+}
+
+// fileScope selects the nzb_files rows a check covers; nil covers all.
+type fileScope func(nzbFileID int64, subject string) bool
+
+func (s fileScope) includes(nzbFileID int64, subject string) bool {
+	return s == nil || s(nzbFileID, subject)
+}
+
+// virtualFileScope returns the nzb_files a virtual file actually reads: its
+// own file for direct_nzb, or the archive volumes its ranges span for
+// stored_rar. 0, an unknown kind, or a stored_rar file without recorded
+// ranges yields nil (the whole document), the previous behavior.
+func (db *DB) virtualFileScope(ctx context.Context, virtualFileID int64) (fileScope, error) {
+	if virtualFileID <= 0 {
+		return nil, nil
+	}
+	var kind string
+	var nzbFileID sql.NullInt64
+	err := db.SQL.QueryRowContext(ctx, `select reader_kind, nzb_file_id from virtual_files where id = $1`, virtualFileID).Scan(&kind, &nzbFileID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case "direct_nzb":
+		if !nzbFileID.Valid {
+			return nil, nil
+		}
+		id := nzbFileID.Int64
+		return func(fileID int64, _ string) bool { return fileID == id }, nil
+	case "stored_rar":
+		rows, err := db.SQL.QueryContext(ctx, `
+			select distinct av.path
+			from virtual_files vf
+			join archives a on a.selected_release_id = vf.selected_release_id
+			join archive_entries ae on ae.archive_id = a.id and ae.path = vf.file_name
+			join archive_ranges ar on ar.archive_entry_id = ae.id
+			join archive_volumes av on av.id = ar.archive_volume_id
+			where vf.id = $1`, virtualFileID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		volumes := map[string]bool{}
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				return nil, err
+			}
+			volumes[strings.ToLower(filepath.Base(strings.TrimSpace(path)))] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if len(volumes) == 0 {
+			return nil, nil
+		}
+		start := int64(-1)
+		if nzbFileID.Valid {
+			start = nzbFileID.Int64
+		}
+		return func(fileID int64, subject string) bool {
+			if fileID == start {
+				return true
+			}
+			name := strings.ToLower(filepath.Base(strings.TrimSpace(parseNZBSubjectFilename(subject))))
+			return volumes[name]
+		}, nil
+	default:
+		return nil, nil
+	}
 }

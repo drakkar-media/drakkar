@@ -164,7 +164,7 @@ func TestStrictCheckFirstSegmentsRequiresConfirmedCRCMismatch(t *testing.T) {
 
 		sizer := &fakeSegmentSizer{sizeErr: yenc.ErrCRCMismatch}
 		db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
-		if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err == nil {
+		if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err == nil {
 			t.Fatal("expected a confirmed CRC mismatch to fail the check")
 		}
 	})
@@ -176,7 +176,7 @@ func TestStrictCheckFirstSegmentsRequiresConfirmedCRCMismatch(t *testing.T) {
 
 		sizer := &fakeSegmentSizer{errsBySequence: []error{yenc.ErrCRCMismatch, nil}}
 		db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
-		if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err != nil {
+		if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err != nil {
 			t.Fatalf("expected an unconfirmed CRC mismatch to pass, got: %v", err)
 		}
 	})
@@ -269,7 +269,7 @@ func TestStrictCheckFirstSegmentsCatchesWrongFirstSegment(t *testing.T) {
 	}}
 	db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
 
-	if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err == nil {
+	if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err == nil {
 		t.Fatal("expected a first segment whose own yEnc header places it far into an unrelated file to fail the check")
 	}
 }
@@ -296,7 +296,7 @@ func TestStrictCheckFirstSegmentsPassesCorrectlyPositionedFirstSegment(t *testin
 	sizer := &fakeSegmentPositionSizer{startByMessageID: map[string]int64{ids[0]: 0}}
 	db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
 
-	if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err != nil {
+	if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err != nil {
 		t.Fatalf("expected a correctly-positioned first segment to pass, got: %v", err)
 	}
 }
@@ -328,7 +328,7 @@ func TestStrictCheckFirstSegmentsDoesNotPositionCheckLastSegment(t *testing.T) {
 	}}
 	db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
 
-	if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err != nil {
+	if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err != nil {
 		t.Fatalf("expected the last segment's large (but legitimate) position to be ignored, got: %v", err)
 	}
 }
@@ -359,7 +359,7 @@ func TestStrictCheckFirstSegmentsSkipsPositionCheckWithoutPositionSupport(t *tes
 	sizer := &fakeSegmentSizer{}
 	db := &DB{SQL: sqlDB, SegmentFetcher: sizer}
 
-	if err := db.StrictCheckFirstSegments(ctx, nzbDocID); err != nil {
+	if err := db.StrictCheckFirstSegments(ctx, nzbDocID, 0); err != nil {
 		t.Fatalf("expected a fetcher without position support to pass (graceful degradation), got: %v", err)
 	}
 }
