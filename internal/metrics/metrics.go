@@ -25,6 +25,9 @@ type Registry struct {
 	CacheHits      atomic.Int64
 	CacheMisses    atomic.Int64
 	CacheEvictions atomic.Int64
+	// CacheWriteDrops counts disk-cache writes dropped because the
+	// write-behind queue was full.
+	CacheWriteDrops atomic.Int64
 
 	// Read-ahead
 	ReadAheadCancellations atomic.Int64

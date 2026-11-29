@@ -81,10 +81,10 @@ func (c *ByteLRU) Get(key string) ([]byte, bool) {
 	return c.shardFor(key).get(key)
 }
 
-// Put stores a clone of value under key, evicting least-recently-used
-// entries from the same shard if doing so exceeds that shard's byte budget.
-// The input slice is copied, so the caller's buffer can be reused or
-// mutated after Put returns without affecting the cached value.
+// Put stores value under key, evicting least-recently-used entries from the
+// same shard if doing so exceeds that shard's byte budget. Ownership of
+// value passes to the cache: the caller must not modify it afterwards, and
+// values returned by Get must be treated as read-only.
 func (c *ByteLRU) Put(key string, value []byte) {
 	c.shardFor(key).put(key, value)
 }
@@ -104,9 +104,12 @@ func (s *byteLRUShard) get(key string) ([]byte, bool) {
 	return nil, false
 }
 
+// put stores value without copying it: callers hand over ownership (every
+// caller stores a freshly decoded or freshly read buffer it never touches
+// again), and readers only ever copy out of it. The defensive clone cost one
+// extra ~750 KB allocation and copy per article on every cache miss.
 func (s *byteLRUShard) put(key string, value []byte) {
-	clone := make([]byte, len(value))
-	copy(clone, value)
+	clone := value
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -69,6 +69,17 @@ type DiskCachedDecodedSource struct {
 	// var) for the same cross-test-race reason as ScheduledSource's
 	// slowFetchThreshold -- see that field's comment in scheduler.go.
 	decodeSemWaitThreshold time.Duration
+
+	// writes feeds the write-behind disk writer (see writeBehind).
+	writerOnce sync.Once
+	writes     chan diskWrite
+	inflight   sync.WaitGroup
+	pendingMu  sync.Mutex
+	pending    map[string]diskWrite
+	// writing is the key being written right now; invalidatedWhileWriting
+	// tells the writer to remove it again once it has landed.
+	writing                 string
+	invalidatedWhileWriting bool
 }
 
 // NewDiskCachedDecodedSource creates a DiskCachedDecodedSource backed by a
@@ -123,7 +134,7 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 	if s == nil || s.source == nil {
 		return nil, yenc.PartInfo{}, errors.New("disk cached source unavailable")
 	}
-	if data, ok, err := s.cache.Get(messageID); err == nil && ok {
+	if data, ok, err := s.cachedGet(messageID); err == nil && ok {
 		metrics.M.CacheHits.Add(1)
 		body, info, framed := unframeCachedBody(data)
 		if framed {
@@ -139,7 +150,7 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 	}
 	metrics.M.CacheMisses.Add(1)
 	value, err := s.singleflight.Do(ctx, messageID, func(ctx context.Context) ([]byte, error) {
-		if data, ok, err := s.cache.Get(messageID); err == nil && ok {
+		if data, ok, err := s.cachedGet(messageID); err == nil && ok {
 			metrics.M.CacheHits.Add(1)
 			body, info, framed := unframeCachedBody(data)
 			if framed {
@@ -168,7 +179,7 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 		// The PartInfo travels with the body on disk, so a hit after a
 		// restart no longer re-downloads the whole article just to re-parse
 		// its yEnc header (the in-memory companion cache is lost on restart).
-		_ = s.cache.PutParts(messageID, cachedBodyFrame(info), decoded)
+		s.writeBehind(messageID, cachedBodyFrame(info), decoded)
 		s.storePartInfo(messageID, info)
 		return decoded, nil
 	})
@@ -253,6 +264,12 @@ func (s *DiskCachedDecodedSource) InvalidateCached(messageID string) {
 	if s == nil {
 		return
 	}
+	s.pendingMu.Lock()
+	delete(s.pending, messageID) // a queued write of the bad body is skipped
+	if s.writing == messageID {
+		s.invalidatedWhileWriting = true // the writer removes it after landing
+	}
+	s.pendingMu.Unlock()
 	_ = s.cache.Remove(messageID)
 	s.partInfo.Remove(messageID)
 }
@@ -267,7 +284,7 @@ func (s *DiskCachedDecodedSource) Stat(ctx context.Context, messageID string) er
 	if s == nil || s.source == nil {
 		return errors.New("disk cached source unavailable")
 	}
-	if _, ok, err := s.cache.Get(messageID); err == nil && ok {
+	if _, ok, err := s.cachedGet(messageID); err == nil && ok {
 		// The decoded body already being on disk is itself proof the
 		// article exists -- that's all a Stat caller needs. Don't call
 		// fillPartInfoFromRaw here: its only purpose is recovering the
@@ -338,4 +355,92 @@ func unframeCachedBody(data []byte) (body []byte, info yenc.PartInfo, framed boo
 		return data, yenc.PartInfo{}, false
 	}
 	return data[cachedBodyHeaderLen:], info, true
+}
+
+// diskWriteQueueSize bounds pending write-behind disk cache writes; past it
+// writes are dropped (the RAM tier already holds the body).
+const diskWriteQueueSize = 64
+
+type diskWrite struct {
+	key    string
+	header []byte
+	body   []byte
+}
+
+// writeBehind queues a disk-cache write instead of doing it inside the
+// shared fetch: WriteFile, rename and an LRU trim with unlinks used to run
+// while every waiter on that article -- including interactive playback --
+// sat waiting on the disk. Queued bodies stay readable (cachedGet) until
+// they are on disk.
+func (s *DiskCachedDecodedSource) writeBehind(key string, header, body []byte) {
+	s.writerOnce.Do(func() {
+		s.writes = make(chan diskWrite, diskWriteQueueSize)
+		go func() {
+			for w := range s.writes {
+				s.pendingMu.Lock()
+				p, ok := s.pending[w.key]
+				current := ok && &p.body[0] == &w.body[0]
+				if current {
+					s.writing, s.invalidatedWhileWriting = w.key, false
+				}
+				s.pendingMu.Unlock()
+				if !current { // invalidated (or superseded) while queued
+					s.inflight.Done()
+					continue
+				}
+				_ = s.cache.PutParts(w.key, w.header, w.body) // no-op when the disk cache root is empty
+				s.pendingMu.Lock()
+				if s.invalidatedWhileWriting {
+					_ = s.cache.Remove(w.key)
+				}
+				if p, ok := s.pending[w.key]; ok && &p.body[0] == &w.body[0] {
+					delete(s.pending, w.key)
+				}
+				s.writing, s.invalidatedWhileWriting = "", false
+				s.pendingMu.Unlock()
+				s.inflight.Done()
+			}
+		}()
+	})
+	if len(body) == 0 {
+		return
+	}
+	w := diskWrite{key: key, header: header, body: body}
+	s.pendingMu.Lock()
+	if s.pending == nil {
+		s.pending = make(map[string]diskWrite)
+	}
+	s.pending[key] = w
+	s.pendingMu.Unlock()
+	s.inflight.Add(1)
+	select {
+	case s.writes <- w:
+	default:
+		s.inflight.Done()
+		s.pendingMu.Lock()
+		delete(s.pending, key)
+		s.pendingMu.Unlock()
+		metrics.M.CacheWriteDrops.Add(1)
+	}
+}
+
+// Flush waits until every queued disk-cache write has been written.
+func (s *DiskCachedDecodedSource) Flush() {
+	s.inflight.Wait()
+}
+
+// cachedGet returns key's framed disk entry, including a write still
+// queued in writeBehind.
+func (s *DiskCachedDecodedSource) cachedGet(key string) ([]byte, bool, error) {
+	s.pendingMu.Lock()
+	w, ok := s.pending[key]
+	invalidated := s.writing == key && s.invalidatedWhileWriting
+	s.pendingMu.Unlock()
+	if invalidated {
+		return nil, false, nil // landing on disk right now, about to be removed
+	}
+	if ok {
+		return append(append(make([]byte, 0, len(w.header)+len(w.body)), w.header...), w.body...), true, nil
+	}
+	return s.cache.Get(key)
 }

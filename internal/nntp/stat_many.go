@@ -252,7 +252,7 @@ func (s *DiskCachedDecodedSource) StatMany(ctx context.Context, ids []string, pr
 	var askIdx []int
 	var ask []string
 	for i, id := range ids {
-		if _, ok, err := s.cache.Get(id); err == nil && ok {
+		if _, ok, err := s.cachedGet(id); err == nil && ok {
 			continue
 		}
 		askIdx = append(askIdx, i)

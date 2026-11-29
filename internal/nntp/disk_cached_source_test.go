@@ -27,6 +27,7 @@ func (s *countingBodySource) Body(ctx context.Context, messageID string) ([]byte
 func TestDiskCachedDecodedSourceCaches(t *testing.T) {
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=5 name=test\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	for range 2 {
 		got, err := cache.DecodedBody(context.Background(), "<msg1>")
 		if err != nil {
@@ -50,6 +51,7 @@ func TestDiskCachedDecodedSourceCaches(t *testing.T) {
 func TestDiskCachedDecodedSourceInvalidateCachedForcesRefetch(t *testing.T) {
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=5 name=test\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	if _, err := cache.DecodedBody(context.Background(), "<msg1>"); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +72,7 @@ func TestDiskCachedDecodedSourceInvalidateCachedForcesRefetch(t *testing.T) {
 // no-op rather than a panic.
 func TestDiskCachedDecodedSourceInvalidateCachedNeverCachedKeyIsNoop(t *testing.T) {
 	cache := NewDiskCachedDecodedSource(&countingBodySource{}, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	cache.InvalidateCached("<never-fetched>")
 }
 
@@ -84,6 +87,7 @@ func TestDiskCachedDecodedSourceInvalidateCachedNeverCachedKeyIsNoop(t *testing.
 func TestDiskCachedDecodedSourceBoundsDecodeConcurrency(t *testing.T) {
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=5 name=test\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	if cap(cache.decodeSem) != runtime.NumCPU() {
 		t.Fatalf("expected decodeSem capacity %d, got %d", runtime.NumCPU(), cap(cache.decodeSem))
 	}
@@ -149,6 +153,7 @@ func TestDiskCachedDecodedSourceLogsDecodeSemContention(t *testing.T) {
 
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=5 name=test\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	cache.decodeSemWaitThreshold = 20 * time.Millisecond
 
 	// Fill every decodeSem slot so the next acquire genuinely has to wait.
@@ -185,6 +190,7 @@ func TestDiskCachedDecodedSourceDoesNotLogWithoutContention(t *testing.T) {
 
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=5 name=test\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 
 	if _, _, err := cache.decodeArticle(context.Background(), src.body); err != nil {
 		t.Fatal(err)
@@ -198,6 +204,7 @@ func TestDiskCachedDecodedSourceDoesNotLogWithoutContention(t *testing.T) {
 func TestDiskCachedDecodedSourceReturnsPartInfo(t *testing.T) {
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=10 name=test\r\n=ypart begin=11 end=15\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	got, info, err := cache.DecodedBodyInfo(context.Background(), "<msg1>")
 	if err != nil {
 		t.Fatal(err)
@@ -213,6 +220,7 @@ func TestDiskCachedDecodedSourceReturnsPartInfo(t *testing.T) {
 func TestDiskCachedDecodedSourceBackfillsPartInfoFromRawWhenDiskHit(t *testing.T) {
 	src := &countingBodySource{body: []byte("=ybegin line=128 size=10 name=test\r\n=ypart begin=11 end=15\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	if err := cache.cache.Put("<msg1>", []byte("hello")); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +266,7 @@ func TestDiskCachedDecodedSourceStatDoesNotRefetchOnDiskHit(t *testing.T) {
 		body: []byte("=ybegin line=128 size=10 name=test\r\n=ypart begin=11 end=15\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n"),
 	}}
 	cache := NewDiskCachedDecodedSource(src, t.TempDir(), 1024)
+	t.Cleanup(cache.Flush)
 	if err := cache.cache.Put("<msg1>", []byte("hello")); err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +312,7 @@ func TestDiskCachedDecodedSourcePartInfoSurvivesRestart(t *testing.T) {
 		t.Fatalf("expected one fetch to populate the cache, got %d", src.calls.Load())
 	}
 
+	first.Flush()
 	restarted := NewDiskCachedDecodedSource(src, root, 1<<20) // fresh in-memory state, same disk
 	body, info2, err := restarted.DecodedBodyInfo(context.Background(), "<msg1>")
 	if err != nil {
