@@ -20,7 +20,9 @@ func insertSabHistoryItem(t *testing.T, db *DB, title, state string, updated tim
 		values ($1, $2, $3, $4)`, libID, state, title, updated); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, libID) })
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, libID)
+	})
 	return libID
 }
 
