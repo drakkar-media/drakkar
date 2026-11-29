@@ -100,6 +100,11 @@ type PooledSource struct {
 	// the underlying connection it then blocks on is available).
 	lowGate chan struct{}
 
+	// hedges counts in-flight hedge requests (guarded by mu); latency feeds
+	// the hedge delay (see hedge.go).
+	hedges  int
+	latency latencyWindow
+
 	cancel context.CancelFunc
 }
 
@@ -329,10 +334,19 @@ func (p *PooledSource) BodyPriority(ctx context.Context, messageID string, prior
 		return nil, err
 	}
 	defer releaseGate()
+	if priority >= stream.PriorityInteractive {
+		return p.hedgedBody(ctx, messageID)
+	}
 	session, err := p.acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return p.bodyOn(ctx, session, messageID)
+}
+
+// bodyOn fetches messageID on session and returns the session to the pool
+// (or discards it when the connection can no longer be trusted).
+func (p *PooledSource) bodyOn(ctx context.Context, session BodySession, messageID string) ([]byte, error) {
 	body, err := session.Body(ctx, messageID)
 	if err != nil {
 		// A 430/423 is answered on a connection that is still in sync;
