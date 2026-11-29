@@ -135,7 +135,7 @@ func TestConfirmMissingRequiresAgreementAtBackgroundPriority(t *testing.T) {
 		cached.confirmMissing("msg1", stream.PriorityBackground)
 
 		cached.mu.Lock()
-		expiry := cached.missing["msg1"]
+		expiry := cached.missing["msg1"].expiry
 		cached.mu.Unlock()
 		if wantMin := time.Now().Add(missingArticleTTL - time.Minute); expiry.Before(wantMin) {
 			t.Fatalf("expected agreement to upgrade the cache to missingArticleTTL, expiry=%v", expiry)
@@ -145,7 +145,7 @@ func TestConfirmMissingRequiresAgreementAtBackgroundPriority(t *testing.T) {
 		}
 	})
 
-	t.Run("confirmation disagrees -> stays at short throttleTTL", func(t *testing.T) {
+	t.Run("confirmation disagrees -> provisional mark cleared", func(t *testing.T) {
 		stub := &statOnlySource{statErr: nil} // confirmation succeeds -- article is actually there
 		fallback := NewFallbackSource([]NamedArticleSource{{Name: "provider1", Source: stub}}, 1)
 		cached := NewCachedFallbackSource(fallback)
@@ -153,37 +153,67 @@ func TestConfirmMissingRequiresAgreementAtBackgroundPriority(t *testing.T) {
 
 		cached.confirmMissing("msg1", stream.PriorityBackground)
 
-		cached.mu.Lock()
-		expiry := cached.missing["msg1"]
-		cached.mu.Unlock()
-		if wantMax := time.Now().Add(time.Minute); expiry.After(wantMax) {
-			t.Fatalf("expected disagreement to leave the cache at throttleTTL, expiry=%v", expiry)
+		if hit, _ := cached.isMissing("msg1"); hit {
+			t.Fatal("expected a successful confirmation to clear the provisional mark")
 		}
 	})
 }
 
-// TestMarkAndMaybeConfirmSkipsConfirmationAtInteractivePriority guards the
-// same interactive fast-path guarantee, adapted for markAndMaybeConfirm:
-// at interactive priority, the raw ttl is cached directly and no
-// confirmation goroutine is ever spawned, so a live playback read gains no
-// extra latency from this mechanism at all.
-func TestMarkAndMaybeConfirmSkipsConfirmationAtInteractivePriority(t *testing.T) {
-	stub := &statOnlySource{statErr: ErrArticleMissing}
+// TestMarkAndMaybeConfirmConfirmsInteractiveMissesToo guards the fix for a
+// transient playback 430 poisoning an article for 24h: interactive misses
+// are cached provisionally (still failing fast) and confirmed independently
+// at background priority before they are trusted for the full day.
+func TestMarkAndMaybeConfirmConfirmsInteractiveMissesToo(t *testing.T) {
+	original := confirmMissingDelay
+	confirmMissingDelay = time.Millisecond
+	t.Cleanup(func() { confirmMissingDelay = original })
+	done := make(chan struct{}, 1)
+	confirmMissingDone = func() { done <- struct{}{} }
+	t.Cleanup(func() { confirmMissingDone = nil })
+
+	stub := &statOnlySource{statErr: nil} // the article is actually there
 	fallback := NewFallbackSource([]NamedArticleSource{{Name: "provider1", Source: stub}}, 1)
 	cached := NewCachedFallbackSource(fallback)
 
 	cached.markAndMaybeConfirm("msg1", stream.PriorityInteractive, missingArticleTTL)
-
-	cached.mu.Lock()
-	expiry := cached.missing["msg1"]
-	cached.mu.Unlock()
-	if wantMin := time.Now().Add(missingArticleTTL - time.Minute); expiry.Before(wantMin) {
-		t.Fatalf("expected interactive priority to cache the raw missingArticleTTL immediately, expiry=%v", expiry)
+	if hit, confirmed := cached.isMissing("msg1"); !hit || confirmed {
+		t.Fatalf("interactive miss must be cached provisionally, got hit=%v confirmed=%v", hit, confirmed)
 	}
-	// No goroutine should ever call the stub for this priority.
-	time.Sleep(20 * time.Millisecond)
+	if err := cachedMissError("msg1", false); errors.Is(err, ErrArticleMissing) || !errors.Is(err, ErrArticleMissingUnconfirmed) {
+		t.Fatalf("provisional miss must not look like a confirmed 430: %v", err)
+	}
+	<-done
+	if stub.statCalls.Load() != 1 {
+		t.Fatalf("expected one confirmation STAT, got %d", stub.statCalls.Load())
+	}
+	if hit, _ := cached.isMissing("msg1"); hit {
+		t.Fatal("a confirmation that finds the article must clear the provisional mark")
+	}
+}
+
+// TestFreshCheckUpgradesProvisionalMiss: a health check's independent second
+// sample (WithFreshCheck) bypasses a provisional mark, and a second 430
+// confirms it.
+func TestFreshCheckUpgradesProvisionalMiss(t *testing.T) {
+	stub := &statOnlySource{statErr: ErrArticleMissing}
+	fallback := NewFallbackSource([]NamedArticleSource{{Name: "provider1", Source: stub}}, 1)
+	cached := NewCachedFallbackSource(fallback)
+	cached.markMissing("msg1", throttleTTL)
+
+	if err := cached.Stat(context.Background(), "msg1"); errors.Is(err, ErrArticleMissing) {
+		t.Fatalf("plain Stat on a provisional mark must not report a confirmed miss: %v", err)
+	}
 	if stub.statCalls.Load() != 0 {
-		t.Fatalf("expected zero confirmation calls at interactive priority (must not add latency to a live playback read), got %d", stub.statCalls.Load())
+		t.Fatal("plain Stat must be served from the provisional mark")
+	}
+	if err := cached.Stat(WithFreshCheck(context.Background()), "msg1"); !errors.Is(err, ErrArticleMissing) {
+		t.Fatalf("fresh Stat should hit the provider and report the 430: %v", err)
+	}
+	if hit, confirmed := cached.isMissing("msg1"); !hit || !confirmed {
+		t.Fatalf("second independent 430 must confirm the miss, hit=%v confirmed=%v", hit, confirmed)
+	}
+	if err := cached.Stat(context.Background(), "msg1"); !errors.Is(err, ErrArticleMissing) {
+		t.Fatalf("confirmed miss must now satisfy ErrArticleMissing: %v", err)
 	}
 }
 

@@ -73,7 +73,7 @@ func TestMarkAndMaybeConfirmDedupAndCap(t *testing.T) {
 	}
 	cached.mu.Lock()
 	pending := len(cached.confirmPending)
-	expiry := cached.missing["dup"]
+	expiry := cached.missing["dup"].expiry
 	cached.mu.Unlock()
 	if pending != 0 {
 		t.Fatalf("pending after completion = %d, want 0", pending)

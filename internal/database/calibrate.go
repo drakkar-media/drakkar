@@ -520,7 +520,9 @@ func (db *DB) isArticlePermanentlyMissing(ctx context.Context, messageID string,
 	if !ok || checker == nil {
 		return false
 	}
-	return errors.Is(checker.Exists(ctx, messageID), nntp.ErrArticleMissing)
+	// A fresh check, not the miss cache: the decode failure that brought us
+	// here was the first sample, this must be an independent second one.
+	return errors.Is(checker.Exists(nntp.WithFreshCheck(ctx), messageID), nntp.ErrArticleMissing)
 }
 
 // confirmCRCMismatchAttempts and confirmCRCMismatchDelay: how many delayed,
@@ -980,7 +982,7 @@ func (db *DB) StrictCheckAllSegments(ctx context.Context, nzbDocumentID int64) e
 					return
 				case <-time.After(2 * time.Second):
 				}
-				if !errors.Is(checker.Exists(ctx, ids[i]), nntp.ErrArticleMissing) {
+				if !errors.Is(checker.Exists(nntp.WithFreshCheck(ctx), ids[i]), nntp.ErrArticleMissing) {
 					continue
 				}
 				mu.Lock()

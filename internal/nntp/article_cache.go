@@ -59,7 +59,7 @@ type CachedFallbackSource struct {
 	inner *FallbackSource
 
 	mu      sync.Mutex
-	missing map[string]time.Time // messageID → expiry
+	missing map[string]missEntry // messageID → cached miss
 
 	// statFlight/bodyFlight coalesce concurrent Stat/BodyPriority calls for
 	// the same messageID that all miss the missing-article cache at once.
@@ -86,7 +86,7 @@ type CachedFallbackSource struct {
 func NewCachedFallbackSource(inner *FallbackSource) *CachedFallbackSource {
 	return &CachedFallbackSource{
 		inner:          inner,
-		missing:        make(map[string]time.Time),
+		missing:        make(map[string]missEntry),
 		statFlight:     cache.NewSingleFlight(),
 		bodyFlight:     cache.NewSingleFlight(),
 		confirmPending: make(map[string]struct{}),
@@ -104,8 +104,8 @@ func (s *CachedFallbackSource) Body(ctx context.Context, messageID string) ([]by
 // concurrent callers for the same messageID share one inner fetch and one
 // missing-cache update.
 func (s *CachedFallbackSource) BodyPriority(ctx context.Context, messageID string, priority stream.FetchPriority) ([]byte, error) {
-	if s.isMissing(messageID) {
-		return nil, errArticleNotFound(messageID)
+	if hit, confirmed := s.isMissing(messageID); hit {
+		return nil, cachedMissError(messageID, confirmed)
 	}
 	return s.bodyFlight.Do(ctx, messageID, func(ctx context.Context) ([]byte, error) {
 		body, err := s.inner.BodyPriority(ctx, messageID, priority)
@@ -126,20 +126,54 @@ func (s *CachedFallbackSource) Stat(ctx context.Context, messageID string) error
 
 // StatPriority mirrors BodyPriority's missing-cache short-circuit and
 // coalescing, but for an existence check instead of a body fetch.
+//
+// A ctx from WithFreshCheck skips the cached-miss short-circuit and asks the
+// provider again. A fresh 430 on top of an existing provisional mark is an
+// independent second sample, so it is upgraded to a confirmed miss; a fresh
+// success clears the mark.
 func (s *CachedFallbackSource) StatPriority(ctx context.Context, messageID string, priority stream.FetchPriority) error {
-	if s.isMissing(messageID) {
-		return errArticleNotFound(messageID)
+	fresh := isFreshCheck(ctx)
+	hit, confirmed := s.isMissing(messageID)
+	if hit && (!fresh || confirmed) {
+		return cachedMissError(messageID, confirmed)
 	}
-	_, err := s.statFlight.Do(ctx, messageID, func(ctx context.Context) ([]byte, error) {
+	flightKey := messageID
+	if fresh {
+		flightKey = "fresh:" + messageID
+	}
+	_, err := s.statFlight.Do(ctx, flightKey, func(ctx context.Context) ([]byte, error) {
 		err := s.inner.StatPriority(ctx, messageID, priority)
-		if err != nil {
+		switch {
+		case err == nil:
+			if hit {
+				s.clearMissing(messageID)
+			}
+		default:
 			if ttl, ok := classifyCacheableError(err); ok {
-				s.markAndMaybeConfirm(messageID, priority, ttl)
+				if hit && ttl == missingArticleTTL {
+					s.markMissing(messageID, missingArticleTTL)
+				} else {
+					s.markAndMaybeConfirm(messageID, priority, ttl)
+				}
 			}
 		}
 		return nil, err
 	})
 	return err
+}
+
+type freshCheckKey struct{}
+
+// WithFreshCheck marks ctx so Stat calls through CachedFallbackSource
+// bypass a provisional cached miss and re-ask the provider. Health checks
+// use it for their independent confirmation sample.
+func WithFreshCheck(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freshCheckKey{}, true)
+}
+
+func isFreshCheck(ctx context.Context) bool {
+	v, _ := ctx.Value(freshCheckKey{}).(bool)
+	return v
 }
 
 // markAndMaybeConfirm caches messageID as missing for ttl, immediately and
@@ -174,14 +208,27 @@ func (s *CachedFallbackSource) StatPriority(ctx context.Context, messageID strin
 // this function is even called. Moving it out of the critical section
 // therefore changes nothing about the eventual cached outcome, only
 // removes the blocking.
+//
+// This used to skip confirmation for interactive (playback) reads and cache
+// their first 430 for the full 24h straight away. One transient provider
+// desync during playback then made the file unreadable for a day, and the
+// read-failure health re-check (health_read_feedback.go) was answered from
+// that same cache entry -- so the false positive "confirmed" itself and
+// pushed the release toward blocklisting. Interactive reads still fail fast
+// (the provisional mark short-circuits repeats for throttleTTL); they just
+// no longer skip the independent confirmation. The confirmation STAT itself
+// runs at background priority so it never competes with playback.
 func (s *CachedFallbackSource) markAndMaybeConfirm(messageID string, priority stream.FetchPriority, ttl time.Duration) {
-	if ttl != missingArticleTTL || priority >= stream.PriorityInteractive {
+	if ttl != missingArticleTTL {
 		s.markMissing(messageID, ttl)
 		return
 	}
 	s.markMissing(messageID, throttleTTL) // provisional, until confirmed
 	if !s.reserveConfirm(messageID) {
 		return
+	}
+	if priority > stream.PriorityBackground {
+		priority = stream.PriorityBackground
 	}
 	go s.runConfirm(messageID, priority)
 }
@@ -236,6 +283,10 @@ func (s *CachedFallbackSource) confirmMissing(messageID string, priority stream.
 	ctx, cancel := context.WithTimeout(context.Background(), confirmMissingBudget)
 	defer cancel()
 	confirmErr := s.inner.StatPriority(ctx, messageID, priority)
+	if confirmErr == nil {
+		s.clearMissing(messageID) // The first 430 was transient -- serve it again right away.
+		return
+	}
 	if confirmTTL, ok := classifyCacheableError(confirmErr); ok && confirmTTL == missingArticleTTL {
 		s.markMissing(messageID, missingArticleTTL) // Independently confirmed -- trust it for the full day.
 	}
@@ -251,27 +302,43 @@ func (s *CachedFallbackSource) confirmMissing(messageID string, priority stream.
 // touches, and the race detector correctly flags that as unsynchronized.
 var confirmMissingDone func()
 
-// isMissing reports whether messageID is currently cached as missing,
-// lazily evicting the entry first if its TTL has already expired.
-func (s *CachedFallbackSource) isMissing(messageID string) bool {
+// missEntry is one cached miss. confirmed is true only for a full-TTL
+// (missingArticleTTL) mark, which is written exclusively after an
+// independent confirmation; everything else is provisional.
+type missEntry struct {
+	expiry    time.Time
+	confirmed bool
+}
+
+// isMissing reports whether messageID is currently cached as missing and
+// whether that miss was independently confirmed, lazily evicting the entry
+// first if its TTL has already expired.
+func (s *CachedFallbackSource) isMissing(messageID string) (hit, confirmed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	expiry, ok := s.missing[messageID]
+	e, ok := s.missing[messageID]
 	if !ok {
-		return false
+		return false, false
 	}
-	if time.Now().After(expiry) {
+	if time.Now().After(e.expiry) {
 		delete(s.missing, messageID)
-		return false
+		return false, false
 	}
-	return true
+	return true, e.confirmed
 }
 
 // markMissing records messageID as missing until ttl elapses.
 func (s *CachedFallbackSource) markMissing(messageID string, ttl time.Duration) {
 	slog.Debug("article cache: marking missing", "messageID", messageID, "ttl", ttl)
 	s.mu.Lock()
-	s.missing[messageID] = time.Now().Add(ttl)
+	s.missing[messageID] = missEntry{expiry: time.Now().Add(ttl), confirmed: ttl == missingArticleTTL}
+	s.mu.Unlock()
+}
+
+// clearMissing drops any cached miss for messageID.
+func (s *CachedFallbackSource) clearMissing(messageID string) {
+	s.mu.Lock()
+	delete(s.missing, messageID)
 	s.mu.Unlock()
 }
 
@@ -280,8 +347,8 @@ func (s *CachedFallbackSource) Evict() {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id, expiry := range s.missing {
-		if now.After(expiry) {
+	for id, e := range s.missing {
+		if now.After(e.expiry) {
 			delete(s.missing, id)
 		}
 	}
@@ -296,6 +363,32 @@ func (s *CachedFallbackSource) MissingCount() int {
 
 func errArticleNotFound(messageID string) error {
 	return articleNotFoundError(messageID)
+}
+
+// cachedMissError returns the error for a missing-cache hit: a confirmed
+// miss is indistinguishable from a fresh 430 (ErrArticleMissing), a
+// provisional one is ErrArticleMissingUnconfirmed so permanent-vs-transient
+// classifiers (database.isArticlePermanentlyMissing) retry it later instead
+// of treating a single unconfirmed 430 as proof.
+func cachedMissError(messageID string, confirmed bool) error {
+	if confirmed {
+		return articleNotFoundError(messageID)
+	}
+	return provisionalMissError(messageID)
+}
+
+// ErrArticleMissingUnconfirmed marks a cached, not yet independently
+// confirmed article miss.
+var ErrArticleMissingUnconfirmed = errors.New("article missing (unconfirmed)")
+
+type provisionalMissError string
+
+func (e provisionalMissError) Error() string {
+	return "article not found (cached, unconfirmed): " + string(e)
+}
+
+func (e provisionalMissError) Is(target error) bool {
+	return target == ErrArticleMissingUnconfirmed
 }
 
 // articleNotFoundError is the sentinel error type for a missing-cache hit;
