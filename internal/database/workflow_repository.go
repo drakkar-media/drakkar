@@ -25,20 +25,6 @@ var (
 	)
 )
 
-// preDeleteVFRBySelectedRelease was a bulk pre-delete of virtual_file_ranges rows
-// before cascading selected_release deletes. The virtual_file_ranges table was
-// removed by migration 000041 (segment data is now inline in nzb_files), so this
-// function is now a no-op kept for call-site compatibility.
-func preDeleteVFRBySelectedRelease(_ context.Context, _ *sql.Tx, _ int64) error {
-	return nil
-}
-
-// preDeleteVFRByLibraryItem was a bulk pre-delete of virtual_file_ranges rows.
-// The virtual_file_ranges table was removed by migration 000041; no-op.
-func preDeleteVFRByLibraryItem(_ context.Context, _ *sql.Tx, _ int64) error {
-	return nil
-}
-
 // pgTextArray formats a Go string slice as a PostgreSQL text array literal.
 func pgTextArray(vals []string) string {
 	if len(vals) == 0 {
@@ -1798,9 +1784,6 @@ func (db *DB) ReplaceSearchCandidates(ctx context.Context, libraryItemID int64, 
 		where library_item_id = $1`, libraryItemID, QueueSearching); err != nil {
 		return nil, err
 	}
-	if err = preDeleteVFRByLibraryItem(ctx, tx, libraryItemID); err != nil {
-		return nil, err
-	}
 	if hasExisting {
 		// Keep the currently-selected release_candidates row alive (it's
 		// still referenced by the existing selected_releases row via an ON
@@ -2108,9 +2091,6 @@ func (db *DB) PromoteExistingCandidate(ctx context.Context, libraryItemID int64)
 	// has no unique constraint on library_item_id to enforce that invariant at
 	// the schema level. This was the one path that skipped it, letting
 	// orphaned rows from a prior selection accumulate indefinitely.
-	if err = preDeleteVFRByLibraryItem(ctx, tx, libraryItemID); err != nil {
-		return nil, err
-	}
 	if _, err = tx.ExecContext(ctx, `delete from selected_releases where library_item_id = $1`, libraryItemID); err != nil {
 		return nil, err
 	}
@@ -2479,9 +2459,6 @@ func lockLibraryItemQueueRow(ctx context.Context, tx *sql.Tx, libraryItemID int6
 // re-blocked by its own past rejection.
 func activateReleaseCandidate(ctx context.Context, tx *sql.Tx, libraryItemID, releaseCandidateID int64, info *activatedCandidateInfo) (int64, error) {
 	if err := lockLibraryItemQueueRow(ctx, tx, libraryItemID); err != nil {
-		return 0, err
-	}
-	if err := preDeleteVFRByLibraryItem(ctx, tx, libraryItemID); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -3192,9 +3169,6 @@ func (db *DB) FailSelectedReleaseAndPromoteNext(ctx context.Context, selectedRel
 			return nil, fmt.Errorf("fail/select-rc-title (rc=%d): %w", releaseCandidateID, err)
 		}
 		pendingBlocklistKeys = blocklistKeysForRelease(scopeKey, title, externalURL, indexerName, sizeBytes, postedAt)
-	}
-	if err = preDeleteVFRBySelectedRelease(ctx, tx, selectedReleaseID); err != nil {
-		return nil, fmt.Errorf("fail/pre-delete-vfr (sr=%d): %w", selectedReleaseID, err)
 	}
 	if _, err = tx.ExecContext(ctx, `
 		delete from selected_releases
@@ -4112,9 +4086,6 @@ func (db *DB) ClearQueueSelectedRelease(ctx context.Context, queueItemID int64) 
 	}
 
 	if selectedReleaseID.Valid {
-		if err = preDeleteVFRBySelectedRelease(ctx, tx, selectedReleaseID.Int64); err != nil {
-			return err
-		}
 		if _, err = tx.ExecContext(ctx, `delete from selected_releases where id = $1`, selectedReleaseID.Int64); err != nil {
 			return err
 		}
@@ -4194,9 +4165,6 @@ func (db *DB) PauseQueueItem(ctx context.Context, queueItemID int64) (int64, err
 	}
 
 	if selectedReleaseID.Valid {
-		if err = preDeleteVFRBySelectedRelease(ctx, tx, selectedReleaseID.Int64); err != nil {
-			return 0, err
-		}
 		if _, err = tx.ExecContext(ctx, `delete from selected_releases where id = $1`, selectedReleaseID.Int64); err != nil {
 			return 0, err
 		}
@@ -4314,9 +4282,6 @@ func (db *DB) ResetLibraryItemState(ctx context.Context, libraryItemID int64) er
 	}
 
 	if selectedReleaseID.Valid {
-		if err = preDeleteVFRBySelectedRelease(ctx, tx, selectedReleaseID.Int64); err != nil {
-			return err
-		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM selected_releases WHERE id = $1`, selectedReleaseID.Int64); err != nil {
 			return err
 		}

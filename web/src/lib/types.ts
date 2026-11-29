@@ -22,16 +22,6 @@ export type QualityProfile = {
   updatedAt?: string;
 };
 
-export type GrabHistoryEntry = {
-  id: number;
-  libraryItemId: number;
-  releaseCandidateId?: number;
-  title: string;
-  indexerName: string;
-  score: number;
-  resolution: string;
-  grabbedAt: string;
-};
 
 export type CustomFormat = {
   id?: number;
@@ -449,14 +439,6 @@ export type ReleaseArchiveEntry = {
   sourceArchiveOffset: number;
 };
 
-export type MaintenanceResult = {
-  taskName: string;
-  deletedFiles: number;
-  deletedRows: number;
-  scannedFiles: number;
-  scannedRows: number;
-  resetItems: number;
-};
 
 export type SubtitleFile = {
   id: number;

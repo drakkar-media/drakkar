@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"strconv"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -64,10 +66,13 @@ func setupWorkingLibraryItem(t *testing.T, ctx context.Context, sqlDB *sql.DB, t
 
 func setupMissingLibraryItemWithCutoff(t *testing.T, ctx context.Context, sqlDB *sql.DB, title, cutoff string) (libID, profileID int64) {
 	t.Helper()
+	// Unique per run: an interrupted earlier run leaves rows behind, and the
+	// fixed names then collided with unique constraints on every later run.
+	uniq := strconv.FormatInt(time.Now().UnixNano(), 10)
 	if err := sqlDB.QueryRowContext(ctx, `
 		insert into quality_profiles (name, resolutions, cutoff_resolution)
 		values ($1, array['2160p','1080p','720p'], $2)
-		returning id`, title+" profile", cutoff,
+		returning id`, title+" profile "+uniq, cutoff,
 	).Scan(&profileID); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +85,7 @@ func setupMissingLibraryItemWithCutoff(t *testing.T, ctx context.Context, sqlDB 
 	}
 	if _, err := sqlDB.ExecContext(ctx, `
 		insert into queue_items (library_item_id, state, idempotency_key)
-		values ($1, 'requested', $2)`, libID, title,
+		values ($1, 'requested', $2)`, libID, title+" "+uniq,
 	); err != nil {
 		t.Fatal(err)
 	}

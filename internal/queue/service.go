@@ -27,7 +27,6 @@ type Repository interface {
 	ListQueue(ctx context.Context) ([]database.QueueSnapshot, error)
 	ListLibraryItems(ctx context.Context) ([]database.LibraryItemSummary, error)
 	ListReleaseSummaries(ctx context.Context, libraryItemID int64) ([]database.ReleaseSummary, error)
-	ListNZBMountEntries(ctx context.Context) ([]database.NZBMountEntry, error)
 	ListContentMountEntries(ctx context.Context) ([]database.ContentMountEntry, error)
 	ListContentMountEntriesForRelease(ctx context.Context, selectedReleaseID int64) ([]database.ContentMountEntry, error)
 	ListCompletedSymlinkEntries(ctx context.Context) ([]database.CompletedSymlinkEntry, error)
@@ -78,12 +77,6 @@ func (s *Service) ListLibraryItems(ctx context.Context) ([]database.LibraryItemS
 // given library item, including the currently selected one if any.
 func (s *Service) ListReleaseSummaries(ctx context.Context, libraryItemID int64) ([]database.ReleaseSummary, error) {
 	return s.repo.ListReleaseSummaries(ctx, libraryItemID)
-}
-
-// ListNZBMountEntries returns the NZB documents that should currently be
-// exposed through the virtual NZB mount (excludes failed/available items).
-func (s *Service) ListNZBMountEntries(ctx context.Context) ([]database.NZBMountEntry, error) {
-	return s.repo.ListNZBMountEntries(ctx)
 }
 
 // ListContentMountEntries returns every virtual content-mount file across all
@@ -201,7 +194,6 @@ func (s *Service) CancelNZBDocument(ctx context.Context, nzbDocumentID int64) er
 // than being a full simulation.
 type MemoryRepository struct {
 	items       []database.QueueSnapshot
-	mountByID   map[int64]database.NZBMountEntry
 	content     []database.ContentMountEntry
 	contentData map[int64][]byte
 	completed   []database.CompletedSymlinkEntry
@@ -211,7 +203,6 @@ type MemoryRepository struct {
 // NewMemoryRepository creates an empty MemoryRepository.
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		mountByID:   make(map[int64]database.NZBMountEntry),
 		contentData: make(map[int64][]byte),
 	}
 }
@@ -428,17 +419,6 @@ func (m *MemoryRepository) ListReleaseSummaries(ctx context.Context, libraryItem
 	return []database.ReleaseSummary{}, nil
 }
 
-func (m *MemoryRepository) ListNZBMountEntries(ctx context.Context) ([]database.NZBMountEntry, error) {
-	out := make([]database.NZBMountEntry, 0, len(m.items))
-	for _, item := range m.items {
-		if item.NZBDocumentID == nil || item.State == database.QueueFailed || item.State == database.QueueAvailable {
-			continue
-		}
-		out = append(out, m.mountByID[*item.NZBDocumentID])
-	}
-	return out, nil
-}
-
 func (m *MemoryRepository) ListContentMountEntries(ctx context.Context) ([]database.ContentMountEntry, error) {
 	out := make([]database.ContentMountEntry, len(m.content))
 	copy(out, m.content)
@@ -502,12 +482,6 @@ func (m *MemoryRepository) CreateImportedNZB(ctx context.Context, imported datab
 		NZBSegmentCount: imported.SegmentCount,
 	}
 	m.items = append(m.items, item)
-	m.mountByID[document] = database.NZBMountEntry{
-		DocumentID: document,
-		FileName:   imported.FileName,
-		XML:        imported.XML,
-		State:      item.State,
-	}
 	return item, nil
 }
 
@@ -515,11 +489,6 @@ func (m *MemoryRepository) SetImportedNZBIndexed(ctx context.Context, queueItemI
 	for i := range m.items {
 		if m.items[i].QueueItemID == queueItemID {
 			m.items[i].State = database.QueuePreflight
-			if m.items[i].NZBDocumentID != nil {
-				entry := m.mountByID[*m.items[i].NZBDocumentID]
-				entry.State = database.QueuePreflight
-				m.mountByID[*m.items[i].NZBDocumentID] = entry
-			}
 			return nil
 		}
 	}
@@ -531,7 +500,6 @@ func (m *MemoryRepository) CancelNZBDocument(ctx context.Context, nzbDocumentID 
 		if m.items[i].NZBDocumentID != nil && *m.items[i].NZBDocumentID == nzbDocumentID {
 			m.items[i].State = database.QueueFailed
 			m.items[i].FailureReason = "cancelled"
-			delete(m.mountByID, nzbDocumentID)
 			return nil
 		}
 	}

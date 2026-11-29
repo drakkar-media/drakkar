@@ -167,15 +167,6 @@ type ImportedArchiveRange struct {
 	LengthBytes   int64
 }
 
-// NZBMountEntry is one NZB document exposed through the WebDAV mount, keyed
-// by its current queue State so the mount can reflect in-progress items.
-type NZBMountEntry struct {
-	DocumentID int64
-	FileName   string
-	XML        []byte
-	State      QueueState
-}
-
 // ContentMountEntry is one virtual file exposed through the WebDAV content
 // mount.
 type ContentMountEntry struct {

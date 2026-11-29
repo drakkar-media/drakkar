@@ -4,7 +4,6 @@ import type { BackgroundTaskEvent } from '#lib/events.js';
 import type {
   LibraryItem,
   LibraryPage,
-  MaintenanceResult,
   SpeedTestResult,
   QueueItem,
   WorkQueueStatus,
@@ -33,7 +32,6 @@ import type {
   PolicySettings,
   FullSettings,
   PrivacyStatus,
-  GrabHistoryEntry,
   CustomFormat,
   User,
   APIToken,
@@ -147,12 +145,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ queueItemIds, action })
     }),
-  failedQueueAction: (action: string) =>
-    request<QueuedResult>('/api/queue/failed/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action })
-    }),
   retryFailedQueue: () => request<QueuedResult>('/api/queue/retry-failed', { method: 'POST' }),
   clearFailedQueue: () => request<{ cleared: number }>('/api/queue/clear-failed', { method: 'POST' }),
   requests: () => request<{ requests: RequestItem[] }>('/api/requests'),
@@ -193,8 +185,6 @@ export const api = {
   pushMissingToSeerr: () => request<QueuedResult>('/api/requests/push-library', { method: 'POST' }),
   searchPendingLibrary: () => request<QueuedResult>('/api/library/search-pending', { method: 'POST' }),
   searchUpgrades: () => request<{ checked: number; upgraded: number; failed: number }>('/api/library/search-upgrades', { method: 'POST' }),
-  searchLibrary: (libraryItemID: number) =>
-    request<{ candidateCount: number; selectedReleaseId?: number }>(`/api/library/${libraryItemID}/search`, { method: 'POST' }),
   replacementCandidates: (libraryItemID: number) =>
     request<{ libraryItemId: number; candidateCount: number; selectedReleaseId?: number; items: ReleaseItem[] }>(`/api/library/${libraryItemID}/replacements`, { method: 'POST' }),
   resetLibraryItem: (libraryItemID: number) =>
@@ -203,24 +193,10 @@ export const api = {
     request<MediaDeletionResult>(`/api/library/${libraryItemID}`, { method: 'DELETE' }),
   republishLibrary: (libraryItemID: number) =>
     request<{ status: string; libraryItemId: number }>(`/api/library/${libraryItemID}/republish`, { method: 'POST' }),
-  restoreRejectedLibrary: (libraryItemID: number) =>
-    request<{ libraryItemId: number; restored: number }>(`/api/library/${libraryItemID}/restore-rejected`, { method: 'POST' }),
   republishPendingLibrary: () => request<BulkRepublishResult>('/api/library/republish-pending', { method: 'POST' }),
   resetOrphanedAvailableItems: () => request<{ found: number; reset: number; failed: number }>('/api/library/reset-orphaned-available', { method: 'POST' }),
   selectRelease: (releaseCandidateID: number) =>
     request<ReleaseActionResult>(`/api/releases/${releaseCandidateID}/select`, { method: 'POST' }),
-  rejectRelease: (releaseCandidateID: number, reason = 'manual_reject') =>
-    request<ReleaseActionResult>(`/api/releases/${releaseCandidateID}/reject`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason })
-    }),
-  restoreRelease: (releaseCandidateID: number) =>
-    request<ReleaseActionResult>(`/api/releases/${releaseCandidateID}/restore`, { method: 'POST' }),
-  skipRelease: (releaseCandidateID: number) =>
-    request<ReleaseActionResult>(`/api/releases/${releaseCandidateID}/skip`, { method: 'POST' }),
-  nzbHealthCheck: () =>
-    request<MaintenanceResult>('/api/maintenance/nzb-health-check', { method: 'POST' }),
   pruneCache: () => request<QueuedResult>('/api/cache/prune', { method: 'POST' }),
   clearBlocklist: (id: number) => request<{ status: string; blocklistItemId: number }>(`/api/blocklist/${id}`, { method: 'DELETE' }),
   clearAllBlocklist: () => request<{ cleared: number }>('/api/blocklist', { method: 'DELETE' }),
@@ -245,15 +221,6 @@ export const api = {
     }),
   downloadSubtitleCandidate: (candidateID: number) =>
     request<{ libraryItemId: number; language: string; provider: string; createdPaths: string[] }>(`/api/subtitle-candidates/${candidateID}/download`, { method: 'POST' }),
-  uploadSubtitle: async (libraryItemID: number, language: string, file: File) => {
-    const form = new FormData();
-    form.set('language', language);
-    form.set('file', file);
-    return request<{ libraryItemId: number; language: string; provider: string; createdPaths: string[] }>(`/api/subtitles/${libraryItemID}/upload`, {
-      method: 'POST',
-      body: form
-    });
-  },
   deleteSubtitle: (subtitleID: number) =>
     request<{ status: string; subtitleFileId: number }>(`/api/subtitle-files/${subtitleID}`, { method: 'DELETE' }),
   subtitleLibrary: (opts?: { page?: number; pageSize?: number; q?: string; mediaType?: string; missingOnly?: boolean }) => {
@@ -342,7 +309,6 @@ export const api = {
   // Plex integration
   plexTest: () => request<{ ok: boolean; serverName?: string; libraries?: { key: string; title: string; type: string }[]; error?: string }>('/api/plex/test', { method: 'POST' }),
   plexRefresh: () => request<QueuedResult>('/api/plex/refresh', { method: 'POST' }),
-  plexLibraries: () => request<{ libraries: { key: string; title: string; type: string }[] }>('/api/plex/libraries'),
   // Starts a Plex OAuth PIN login; the returned authUrl is opened for the
   // user while the caller polls plexOauthPoll for completion.
   plexOauthStart: () => request<{ pinId: number; code: string; authUrl: string; clientIdentifier: string }>('/api/plex/oauth/start', { method: 'POST' }),
@@ -409,9 +375,6 @@ export const api = {
       body: form
     });
   },
-  // Library replacement — find better release for existing item
-  searchReplacements: (libraryItemID: number) =>
-    request<{ candidateCount: number; selectedReleaseId?: number }>(`/api/library/${libraryItemID}/search`, { method: 'POST' }),
   // Release calendar — library items by release/air date
   releaseCalendar: (month?: string) => {
     const params = new URLSearchParams();
@@ -430,9 +393,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId })
     }),
-  // Grab history
-  grabHistory: (libraryItemID: number) =>
-    request<{ items: GrabHistoryEntry[] }>(`/api/library/${libraryItemID}/grab-history`),
   // Release block rules
   listReleaseBlockRules: () => request<{ items: ReleaseBlockRule[] }>('/api/release-block-rules'),
   createReleaseBlockRule: (r: ReleaseBlockRule) =>
@@ -453,8 +413,6 @@ export const api = {
     request<DeletedCount>(`/api/custom-formats/${id}`, { method: 'DELETE' }),
   importCustomFormats: (formats: CustomFormat[]) =>
     request<{ imported: number; total: number }>('/api/custom-formats/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formats) }),
-  importReleaseBlockRules: (rules: ReleaseBlockRule[]) =>
-    request<{ imported: number; total: number }>('/api/release-block-rules/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rules) }),
   // Indexer policies
   listIndexerPolicies: () => request<{ items: IndexerPolicy[] }>('/api/indexer-policies'),
   upsertIndexerPolicy: (p: IndexerPolicy) =>
@@ -526,8 +484,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password })
     }),
-  // Setup
-  setupStatus: () => request<{ required: boolean }>('/api/setup/status'),
 };
 
 type EventListener = (event?: BackgroundTaskEvent) => void;

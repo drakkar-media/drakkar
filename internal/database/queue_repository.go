@@ -448,9 +448,6 @@ func (db *DB) AttachImportedNZBToLibraryItem(ctx context.Context, libraryItemID 
 		return db.queueSnapshotByIdempotencyKey(ctx, imported.IdempotencyKey)
 	}
 
-	if err = preDeleteVFRByLibraryItem(ctx, tx, libraryItemID); err != nil {
-		return QueueSnapshot{}, err
-	}
 	if _, err = tx.ExecContext(ctx, `delete from selected_releases where library_item_id = $1`, libraryItemID); err != nil {
 		return QueueSnapshot{}, err
 	}
@@ -929,41 +926,6 @@ func (db *DB) CancelNZBDocument(ctx context.Context, nzbDocumentID int64) error 
 		return fmt.Errorf("nzb document %d not found", nzbDocumentID)
 	}
 	return nil
-}
-
-// ListNZBMountEntries returns the NZB document (with XML decompressed) for
-// every queue item not yet in a terminal (failed/available) state, for
-// exposing in-progress NZBs as mountable files.
-func (db *DB) ListNZBMountEntries(ctx context.Context) ([]NZBMountEntry, error) {
-	rows, err := db.SQL.QueryContext(ctx, `
-		select
-			n.id,
-			n.file_name,
-			n.xml,
-			q.state
-		from nzb_documents n
-		join selected_releases sr on sr.id = n.selected_release_id
-		join queue_items q on q.selected_release_id = sr.id
-		where q.state not in ($1, $2)
-		order by n.id asc`, QueueFailed, QueueAvailable)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []NZBMountEntry
-	for rows.Next() {
-		var item NZBMountEntry
-		if err := rows.Scan(&item.DocumentID, &item.FileName, &item.XML, &item.State); err != nil {
-			return nil, err
-		}
-		var decErr error
-		if item.XML, decErr = decompressNZBXML(item.XML); decErr != nil {
-			return nil, decErr
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
 }
 
 // minPlayableFileSizeBytes is the minimum size for a virtual media file.
