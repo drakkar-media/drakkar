@@ -17,11 +17,12 @@
   import CheckCircle from '@lucide/svelte/icons/check-circle';
   import AlertCircle from '@lucide/svelte/icons/alert-circle';
   import MediaRow from '#lib/components/MediaRow.svelte';
+  import { requestTitle } from '#lib/discover.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import { api, subscribeEvents } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
-  import { toastError, toastSuccess } from '#lib/toast.js';
+  import { toastError } from '#lib/toast.js';
   import { errorMessage } from '#lib/format.js';
   import { ACTIVE_STATES } from '#lib/itemStatus.js';
   import { debounce } from '#lib/debounce.js';
@@ -87,16 +88,9 @@
   }
 
   async function requestItem(item: LibraryItem) {
-    if (!item.tmdbId) return;
-    const mediaType = (item.mediaType === 'tv' || item.mediaType === 'episode') ? 'tv' : 'movie';
-    try {
-      const result = await api.requestMedia(item.tmdbId, mediaType);
-      toastSuccess(result.queued ? 'Requested — finishing up in background' : `Requested — ${result.created} item(s) added`);
-      void loadAll();
-    } catch (err) {
-      toastError(errorMessage(err));
-    }
+    if (await requestTitle(item)) void loadAll();
   }
+
 
   function startCarousel(items: LibraryItem[]) {
     // Skip the restart when the trending set is unchanged — loadAll() reruns

@@ -7,15 +7,16 @@
    * populated by the top bar's search box.
    *
    * Re-runs the search reactively whenever the `q` param changes, and none of the
-   * results are library items yet — they're adapted via asLibraryLike so they can
+   * results are library items yet — they're adapted via discoverAsLibraryItem so they can
    * reuse PosterCard.
    */
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import PosterCard from '#lib/components/PosterCard.svelte';
+  import { discoverAsLibraryItem, requestTitle } from '#lib/discover.js';
   import { api } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
-  import type { DiscoverMediaItem, DiscoverSearchResult, LibraryItem } from '#lib/types.js';
+  import type { DiscoverSearchResult, LibraryItem } from '#lib/types.js';
 
   let loading = true;
   let query = '';
@@ -27,24 +28,10 @@
   // quickly navigates through several ?q= values in a row).
   let searchToken = 0;
 
-  /** Adapts a discover-search result into the LibraryItem shape PosterCard expects. */
-  function asLibraryLike(item: DiscoverMediaItem): LibraryItem {
-    return {
-      id: 0,
-      mediaType: item.mediaType,
-      title: item.title,
-      year: item.year,
-      overview: item.overview,
-      posterUrl: item.posterUrl,
-      backdropUrl: item.backdropUrl,
-      available: false,
-      requestedAt: '',
-      queueState: 'requested',
-      failureReason: '',
-      tmdbId: item.tmdbId,
-      imdbId: item.imdbId
-    };
+  async function onRequest(item: LibraryItem) {
+    if (await requestTitle(item)) void loadSearch();
   }
+
 
   /** Fetches results for the current `q` param; stale responses are dropped via searchToken. */
   async function loadSearch() {
@@ -111,7 +98,7 @@
       {#if result.movies.length > 0}
         <div class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
           {#each result.movies as item}
-            <PosterCard item={asLibraryLike(item)} href={detailsHref(item)} showStatus={false} />
+            <PosterCard item={discoverAsLibraryItem(item)} href={detailsHref(item)} showStatus={!!item.id} {onRequest} />
           {/each}
         </div>
       {:else}
@@ -124,7 +111,7 @@
       {#if result.tv.length > 0}
         <div class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
           {#each result.tv as item}
-            <PosterCard item={asLibraryLike(item)} href={detailsHref(item)} showStatus={false} />
+            <PosterCard item={discoverAsLibraryItem(item)} href={detailsHref(item)} showStatus={!!item.id} {onRequest} />
           {/each}
         </div>
       {:else}

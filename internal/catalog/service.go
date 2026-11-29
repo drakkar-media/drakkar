@@ -328,10 +328,13 @@ func (s *Service) DiscoverSearch(ctx context.Context, query string) (DiscoverSea
 	if err != nil {
 		return DiscoverSearchResult{}, err
 	}
-	return DiscoverSearchResult{
-		Movies: mediaCardsFromSummaries(movies),
-		TV:     mediaCardsFromSummaries(tv),
-	}, nil
+	out := DiscoverSearchResult{
+		Movies: summariesToCards(movies),
+		TV:     summariesToCards(tv),
+	}
+	s.mergeLibraryState(ctx, "movie", out.Movies)
+	s.mergeLibraryState(ctx, "tv", out.TV)
+	return out, nil
 }
 
 // DiscoverList returns one page of TMDB's trending listing for mediaType
@@ -344,10 +347,12 @@ func (s *Service) DiscoverList(ctx context.Context, mediaType string, page int) 
 	if err != nil {
 		return DiscoverListResult{}, err
 	}
+	items := summariesToCards(result.Items)
+	s.mergeLibraryState(ctx, mediaType, items)
 	return DiscoverListResult{
 		Page:       result.Page,
 		TotalPages: result.TotalPages,
-		Items:      mediaCardsFromSummaries(result.Items),
+		Items:      items,
 	}, nil
 }
 
@@ -389,8 +394,8 @@ func (s *Service) DiscoverDetails(ctx context.Context, lookup DiscoverLookup) (D
 			Genres:              detail.Genres,
 			ProductionCompanies: detail.ProductionCompanies,
 			Cast:                castCards(detail.Cast),
-			Recommendations:     mediaCardsFromSummaries(detail.Recommendations),
-			Similar:             mediaCardsFromSummaries(detail.Similar),
+			Recommendations:     summariesToCards(detail.Recommendations),
+			Similar:             summariesToCards(detail.Similar),
 		}, nil
 	default:
 		tmdbID, err := s.resolveTMDBID(ctx, lookup)
@@ -420,8 +425,8 @@ func (s *Service) DiscoverDetails(ctx context.Context, lookup DiscoverLookup) (D
 			Genres:              detail.Genres,
 			ProductionCompanies: detail.ProductionCompanies,
 			Cast:                castCards(detail.Cast),
-			Recommendations:     mediaCardsFromSummaries(detail.Recommendations),
-			Similar:             mediaCardsFromSummaries(detail.Similar),
+			Recommendations:     summariesToCards(detail.Recommendations),
+			Similar:             summariesToCards(detail.Similar),
 		}, nil
 	}
 }
@@ -793,6 +798,18 @@ func mergeTrendingLibraryState(cards []MediaCard, state map[int64]MediaCard) {
 	}
 }
 
+// mergeLibraryState marks TMDB cards that are already in the library (id,
+// availability, queue state). Best effort: a lookup error leaves them as
+// plain TMDB results.
+func (s *Service) mergeLibraryState(ctx context.Context, mediaType string, cards []MediaCard) {
+	if s.db == nil || len(cards) == 0 {
+		return
+	}
+	if state, err := s.trendingLibraryState(ctx, mediaType, tmdbIDsOf(cards)); err == nil {
+		mergeTrendingLibraryState(cards, state)
+	}
+}
+
 // tmdbIDsOf collects the TMDB ids of cards, for use as a trendingLibraryState
 // batch-lookup filter.
 func tmdbIDsOf(cards []MediaCard) []int64 {
@@ -826,9 +843,7 @@ func (s *Service) Dashboard(ctx context.Context) (DashboardHome, error) {
 	if s.tmdb != nil && s.tmdb.Enabled() {
 		if movies, err := s.tmdb.Trending(ctx, "movie"); err == nil {
 			out.TrendingMovies = summariesToCards(movies)
-			if state, err := s.trendingLibraryState(ctx, "movie", tmdbIDsOf(out.TrendingMovies)); err == nil {
-				mergeTrendingLibraryState(out.TrendingMovies, state)
-			}
+			s.mergeLibraryState(ctx, "movie", out.TrendingMovies)
 			if out.Hero == nil && len(out.TrendingMovies) > 0 {
 				hero := out.TrendingMovies[0]
 				out.Hero = &hero
@@ -836,9 +851,7 @@ func (s *Service) Dashboard(ctx context.Context) (DashboardHome, error) {
 		}
 		if tv, err := s.tmdb.Trending(ctx, "tv"); err == nil {
 			out.TrendingTV = summariesToCards(tv)
-			if state, err := s.trendingLibraryState(ctx, "tv", tmdbIDsOf(out.TrendingTV)); err == nil {
-				mergeTrendingLibraryState(out.TrendingTV, state)
-			}
+			s.mergeLibraryState(ctx, "tv", out.TrendingTV)
 			if out.Hero == nil && len(out.TrendingTV) > 0 {
 				hero := out.TrendingTV[0]
 				out.Hero = &hero
@@ -1570,22 +1583,6 @@ func seasonPackNumber(title string) int {
 
 func episodeKey(season, episode int) string {
 	return fmt.Sprintf("%02d:%02d", season, episode)
-}
-
-func mediaCardsFromSummaries(items []tmdb.MediaSummary) []MediaCard {
-	out := make([]MediaCard, 0, len(items))
-	for _, item := range items {
-		out = append(out, MediaCard{
-			MediaType:   item.MediaType,
-			Title:       item.Title,
-			Year:        item.Year,
-			Overview:    item.Overview,
-			PosterURL:   item.PosterURL,
-			BackdropURL: item.BackdropURL,
-			TMDBID:      item.TMDBID,
-		})
-	}
-	return out
 }
 
 func castCards(items []tmdb.PersonSummary) []CastCard {

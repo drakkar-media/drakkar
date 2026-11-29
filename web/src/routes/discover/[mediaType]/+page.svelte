@@ -13,6 +13,7 @@
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import PosterCard from '#lib/components/PosterCard.svelte';
+  import { discoverAsLibraryItem, requestTitle } from '#lib/discover.js';
   import { api } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
   import { toastError } from '#lib/toast.js';
@@ -26,24 +27,10 @@
   let mediaType: 'movie' | 'tv' = 'movie';
   let routeKey = '';
 
-  /** Adapts a TMDB discover result into the LibraryItem shape PosterCard expects, marked as not-in-library. */
-  function asLibraryLike(item: DiscoverMediaItem): LibraryItem {
-    return {
-      id: 0,
-      mediaType: item.mediaType,
-      title: item.title,
-      year: item.year,
-      overview: item.overview,
-      posterUrl: item.posterUrl,
-      backdropUrl: item.backdropUrl,
-      available: false,
-      requestedAt: '',
-      queueState: '',
-      failureReason: '',
-      tmdbId: item.tmdbId,
-      imdbId: item.imdbId
-    };
+  async function onRequest(item: LibraryItem) {
+    if (await requestTitle(item)) void loadInitial();
   }
+
 
   let loadError = '';
 
@@ -132,7 +119,7 @@
   {:else}
     <div class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
       {#each items as item}
-        <PosterCard item={asLibraryLike(item)} href={detailsHref(item)} showStatus={false} />
+        <PosterCard item={discoverAsLibraryItem(item)} href={detailsHref(item)} showStatus={!!item.id} {onRequest} />
       {/each}
     </div>
 

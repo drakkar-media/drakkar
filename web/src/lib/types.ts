@@ -279,6 +279,12 @@ export type DashboardHome = {
 };
 
 export type DiscoverMediaItem = {
+  /** Library item id when the backend matched this title to the library. */
+  id?: number;
+  available?: boolean;
+  queueState?: string;
+  availableCount?: number;
+  missingCount?: number;
   mediaType: string;
   title: string;
   year?: number;
