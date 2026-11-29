@@ -12,7 +12,12 @@ import (
 )
 
 const (
+	// nzbStoreMigrationInterval is the wait after a busy check or a failed
+	// batch; after a successful batch the next one starts after
+	// nzbStoreMigrationBatchGap, so a large library converts in about an
+	// hour instead of 40 documents per interval (8+ hours at 9k documents).
 	nzbStoreMigrationInterval = 2 * time.Minute
+	nzbStoreMigrationBatchGap = 2 * time.Second
 	nzbStoreMigrationBatch    = 40
 	nzbStoreMigrationPause    = 150 * time.Millisecond
 )
@@ -23,11 +28,10 @@ const (
 // database.MigrateNZBDocumentToStore), so it is safe to stop and resume at
 // any point; documents that fail are retried on the next start.
 func runNZBStoreMigration(ctx context.Context, db *database.DB, logger zerolog.Logger, busy func() (bool, string)) {
-	ticker := time.NewTicker(nzbStoreMigrationInterval)
-	defer ticker.Stop()
 	var afterID int64
 	failed := map[int64]bool{}
 	for {
+		wait := nzbStoreMigrationInterval
 		if skip, _ := busy(); !skip {
 			done, err := migrateNZBStoreBatch(ctx, db, logger, &afterID, failed)
 			if err != nil && ctx.Err() == nil {
@@ -39,11 +43,14 @@ func runNZBStoreMigration(ctx context.Context, db *database.DB, logger zerolog.L
 				}
 				return
 			}
+			if err == nil {
+				wait = nzbStoreMigrationBatchGap
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-time.After(wait):
 		}
 	}
 }
