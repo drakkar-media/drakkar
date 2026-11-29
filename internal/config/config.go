@@ -454,6 +454,9 @@ func defaultSettings() Settings {
 	s := Settings{}
 	s.Database = DatabaseConfig{Host: "postgres", Port: 5432, Name: "drakkar", Username: "drakkar", Password: "change-me"}
 	s.Valkey = ValkeyConfig{Host: "valkey", Port: 6379}
+	// The bundled compose file runs rclone with --rc on this address; an
+	// existing settings file keeps whatever it has (empty = refresh off).
+	s.Rclone = RcloneConfig{RCAddr: "http://drakkar_rclone:5572"}
 	applyDefaults(&s)
 	return s
 }

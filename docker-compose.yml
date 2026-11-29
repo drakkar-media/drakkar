@@ -60,7 +60,18 @@ services:
     # at the mountpoint and rclone fails with "Socket not connected" on restart.
     entrypoint: ["sh", "-c"]
     command:
-      - "fusermount3 -uz /mnt/drakkar/vfs 2>/dev/null; umount -l /mnt/drakkar/vfs 2>/dev/null; exec rclone mount drakkar: /mnt/drakkar/vfs --uid=0 --gid=0 --allow-other --allow-non-empty --links --use-cookies --vfs-cache-mode=off --buffer-size=0M --dir-cache-time=20s"
+      # --rc lets Drakkar invalidate rclone's directory cache right after it
+      # publishes (settings: rclone.rcAddr = http://drakkar_rclone:5572); it
+      # listens on the internal compose network only (no published port).
+      - "fusermount3 -uz /mnt/drakkar/vfs 2>/dev/null; umount -l /mnt/drakkar/vfs 2>/dev/null; exec rclone mount drakkar: /mnt/drakkar/vfs --uid=0 --gid=0 --allow-other --allow-non-empty --links --use-cookies --vfs-cache-mode=off --buffer-size=0M --dir-cache-time=20s --rc --rc-no-auth --rc-addr=0.0.0.0:5572"
+    # A dead FUSE mount ("transport endpoint is not connected") shows up as
+    # unhealthy instead of silently breaking every library symlink.
+    healthcheck:
+      test: ["CMD-SHELL", "stat /mnt/drakkar/vfs/content >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   postgres:
     image: postgres:19-alpine

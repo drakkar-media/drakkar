@@ -156,7 +156,6 @@ func (p *Publisher) publishSelectedRelease(ctx context.Context, selectedReleaseI
 				return err
 			}
 			slog.Debug("publish: symlink published", "libraryPath", libraryPath, "target", target, "virtualFileId", file.VirtualFileID)
-			_ = p.rclone.RefreshPath(ctx, filepath.Dir(libraryPath))
 			// Also refresh the content directory the symlink points into —
 			// rclone's VFS caches that subtree independently of the library
 			// directory. Without this, a health check reading straight from
@@ -325,7 +324,6 @@ func (p *Publisher) republishEpisodeFromSourceRelease(ctx context.Context, libra
 		if err := p.repo.UpsertSymlinkPublication(ctx, libraryItemID, f.VirtualFileID, libraryPath, target); err != nil {
 			return err
 		}
-		_ = p.rclone.RefreshPath(ctx, filepath.Dir(libraryPath))
 		// Also refresh the content directory the symlink points into -- the
 		// two sibling publish paths in this file (publishSelectedRelease,
 		// fulfillSeasonPackEpisodes) already do this; this one (season-pack
@@ -450,7 +448,6 @@ func (p *Publisher) fulfillSeasonPackEpisodes(ctx context.Context, selectedRelea
 				slog.Warn("season pack: failed to upsert symlink publication for episode", "library_item_id", m.LibraryItemID, "err", upsertErr)
 				continue
 			}
-			_ = p.rclone.RefreshPath(ctx, filepath.Dir(libraryPath))
 			// Also refresh the content directory the symlink points into
 			// (see the comment in publishSelectedRelease above for why the
 			// "releases" parent directory is deliberately NOT refreshed too).

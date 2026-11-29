@@ -541,6 +541,7 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	go runReadinessProbe(ctx, statusSvc, map[string]func(context.Context) error{
 		"database": db.SQL.PingContext,
 		"valkey":   func(ctx context.Context) error { return valkey.Ping(ctx).Err() },
+		"mount":    mountProbe(rt.FuseMountPath),
 	}, readinessProbeInterval)
 	queueSvc := queue.NewService(db, nzb.NewImporter(rt.StagingNZBPath, rt.NZBUploadLimitBytes))
 	seerrClient := seerr.NewClient(cfg.Seerr)

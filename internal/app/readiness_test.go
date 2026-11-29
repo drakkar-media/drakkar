@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/drakkar-media/drakkar/internal/api"
@@ -31,5 +32,29 @@ func TestProbeOnceMarksUnhealthyOnAnyFailure(t *testing.T) {
 	})
 	if !rec.healthy {
 		t.Fatal("all probes ok must report healthy")
+	}
+}
+
+func TestProbeOnceSoftFailureStaysHealthy(t *testing.T) {
+	rec := &healthRecorder{}
+	probeOnce(context.Background(), rec, map[string]func(context.Context) error{
+		"database": func(context.Context) error { return nil },
+		"mount":    func(context.Context) error { return errors.New("transport endpoint is not connected") },
+	})
+	if !rec.healthy || rec.components["mount"].OK {
+		t.Fatalf("a dead mount must be reported but not fail health: healthy=%v %+v", rec.healthy, rec.components)
+	}
+}
+
+func TestMountProbe(t *testing.T) {
+	dir := t.TempDir()
+	if err := mountProbe(dir)(context.Background()); err == nil {
+		t.Fatal("missing content dir must fail")
+	}
+	if err := os.Mkdir(dir+"/content", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := mountProbe(dir)(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

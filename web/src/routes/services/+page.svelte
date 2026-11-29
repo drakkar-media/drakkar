@@ -109,7 +109,7 @@
     },
     ...Object.entries(status.components ?? {}).map(([name, c]) => ({
       key: `component-${name}`,
-      label: name === 'database' ? 'PostgreSQL' : name === 'valkey' ? 'Valkey' : name,
+      label: name === 'database' ? 'PostgreSQL' : name === 'valkey' ? 'Valkey' : name === 'mount' ? 'rclone mount' : name,
       ok: c.ok,
       detail: c.ok ? `${c.latencyMs} ms` : (c.error || 'unreachable'),
       icon: Database
