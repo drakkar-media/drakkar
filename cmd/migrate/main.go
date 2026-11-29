@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/drakkar-media/drakkar/migrations"
+
 	"github.com/drakkar-media/drakkar/internal/database"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -32,7 +34,7 @@ func main() {
 	defer sqlDB.Close()
 
 	db := &database.DB{SQL: sqlDB}
-	if err := db.ApplyMigrations(context.Background(), "migrations"); err != nil {
+	if err := db.ApplyMigrationsFS(context.Background(), migrations.FS); err != nil {
 		fmt.Fprintln(os.Stderr, "migrate: apply:", err)
 		os.Exit(1)
 	}

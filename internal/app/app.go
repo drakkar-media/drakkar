@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+
+	"github.com/drakkar-media/drakkar/migrations"
+
 	// registers /debug/pprof/* on http.DefaultServeMux; only ever served on
 	// the loopback-only debugServer below, never on a publicly reachable port.
 	_ "net/http/pprof"
@@ -486,7 +489,7 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 	if err := db.Ping(ctx); err != nil {
 		return err
 	}
-	if err := db.ApplyMigrations(ctx, filepath.Join(".", "migrations")); err != nil {
+	if err := db.ApplyMigrationsFS(ctx, migrations.FS); err != nil {
 		return err
 	}
 	db.ReadAhead = stream.NewReadAheadManager(rt.ReadAheadLimitBytes)

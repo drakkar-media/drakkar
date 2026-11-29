@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -246,7 +246,13 @@ const migrationLockID = 0x6472616b6b617200 // "drakkar\0"
 // given migration; the rest re-check schema_migrations after acquiring the
 // lock and skip it as a no-op.
 func (db *DB) ApplyMigrations(ctx context.Context, dir string) error {
-	entries, err := os.ReadDir(dir)
+	return db.ApplyMigrationsFS(ctx, os.DirFS(dir))
+}
+
+// ApplyMigrationsFS is ApplyMigrations reading the *.sql files from fsys
+// (the embedded migrations.FS in production).
+func (db *DB) ApplyMigrationsFS(ctx context.Context, fsys fs.FS) error {
+	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return fmt.Errorf("read migrations: %w", err)
 	}
@@ -270,7 +276,7 @@ func (db *DB) ApplyMigrations(ctx context.Context, dir string) error {
 		if exists {
 			continue
 		}
-		content, err := os.ReadFile(filepath.Join(dir, name))
+		content, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return err
 		}

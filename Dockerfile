@@ -57,7 +57,7 @@ COPY --from=postgres-tools /libpq.so.5 /usr/local/lib/libpq.so.5
 RUN ldconfig
 COPY --from=build /out/drakkar /app/drakkar
 COPY --from=build /out/drakkar-restore /app/drakkar-restore
-COPY --from=build /src/migrations /app/migrations
+# migrations are embedded in the binary (migrations/embed.go)
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod 0755 /app/docker-entrypoint.sh
 # Every copied Postgres client must actually start: psql needs libreadline,
