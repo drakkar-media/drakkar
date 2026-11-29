@@ -1,4 +1,6 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Alert from '#lib/components/Alert.svelte';
   /**
    * Displays the paginated TMDB trending list (movies or TV, per the
    * `mediaType` route param) with a "Load More" button.
@@ -118,15 +120,14 @@
   </header>
 
   {#if loading}
-    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Loading…</div>
+    <EmptyState>Loading…</EmptyState>
   {:else if loadError}
-    <div class="rounded-[20px] border border-destructive/30 bg-destructive/5 p-7 text-center">
-      <p class="font-medium text-foreground">Trending lists are unavailable</p>
-      <p class="mt-1 text-sm text-muted-foreground">{loadError}</p>
-      <p class="mt-3 text-sm text-muted-foreground">They need a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
-    </div>
+    <Alert title="Trending lists are unavailable">
+      <p>{loadError}</p>
+      <p class="mt-2">They need a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
+    </Alert>
   {:else if items.length === 0}
-    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">No trending media found.</div>
+    <EmptyState>No trending media found.</EmptyState>
   {:else}
     <div class="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
       {#each items as item}

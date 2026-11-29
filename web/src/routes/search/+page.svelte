@@ -1,4 +1,6 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Alert from '#lib/components/Alert.svelte';
   /**
    * Displays metadata search results (movies and TV shows) for the `?q=` query param
    * populated by the top bar's search box.
@@ -94,15 +96,14 @@
   </header>
 
   {#if loading}
-    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Searching…</div>
+    <EmptyState>Searching…</EmptyState>
   {:else if !query}
-    <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Type a title in the search box at the top and press Enter.</div>
+    <EmptyState>Type a title in the search box at the top and press Enter.</EmptyState>
   {:else if loadError}
-    <div class="rounded-[20px] border border-destructive/30 bg-destructive/5 p-7 text-center">
-      <p class="font-medium text-foreground">Search is unavailable</p>
-      <p class="mt-1 text-sm text-muted-foreground">{loadError}</p>
-      <p class="mt-3 text-sm text-muted-foreground">Metadata search needs a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
-    </div>
+    <Alert title="Search is unavailable">
+      <p>{loadError}</p>
+      <p class="mt-2">Metadata search needs a TMDB key — check <a class="underline underline-offset-2 hover:text-foreground" href="/settings?tab=integrations">Settings → Integrations</a>.</p>
+    </Alert>
   {:else}
     <section class="grid gap-3">
       <div class="flex items-center justify-between gap-3"><h2 class="m-0">Movies</h2><span class="text-sm text-muted-foreground">{result.movies.length}</span></div>
@@ -113,7 +114,7 @@
           {/each}
         </div>
       {:else}
-        <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-5 text-center text-muted-foreground">No movies found.</div>
+        <EmptyState compact>No movies found.</EmptyState>
       {/if}
     </section>
 
@@ -126,7 +127,7 @@
           {/each}
         </div>
       {:else}
-        <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-5 text-center text-muted-foreground">No TV shows found.</div>
+        <EmptyState compact>No TV shows found.</EmptyState>
       {/if}
     </section>
   {/if}

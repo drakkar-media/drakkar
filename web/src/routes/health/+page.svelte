@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MetricCard from '#lib/components/MetricCard.svelte';
   /**
    * Displays symlink health, library consistency, and NZB article availability.
    *
@@ -207,33 +208,14 @@
 
 {#if summary}
   <section class="mb-4.5 grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-6">
-    <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none">{summary.total}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Total published symlinks</div>
-    </div>
-    <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none text-status-available">{healthy}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Healthy symlinks ({healthyPct}%)</div>
+    <MetricCard label="Total published symlinks" value={summary.total} />
+    <MetricCard label="Healthy symlinks" value={healthy} tone="ok" detail={checked > 0 ? `${healthyPct}% of ${checked} checked` : 'none checked yet'}>
       <div class="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-status-available" style={`width:${healthyPct}%`}></div></div>
-    </div>
-    <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none text-status-warning">{summary.neverChecked}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Never checked</div>
-    </div>
-    <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none text-status-failed">{broken}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Broken symlinks</div>
-    </div>
-    <div class="rounded-xl border p-4 {consistencyIssues > 0 ? 'border-status-failed/28 bg-card/80' : 'border-border bg-card/80'}">
-      <div class="text-2xl font-bold leading-none {consistencyIssues > 0 ? 'text-status-failed' : 'text-status-available'}">{consistencyIssues}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Consistency issues</div>
-      <div class="mt-1 text-[11px] text-muted-foreground/70">Available items with no symlink</div>
-    </div>
-    <div class="rounded-xl border border-border bg-card/80 p-4">
-      <div class="text-2xl font-bold leading-none {uncalibrated > 0 ? 'text-status-warning' : 'text-status-available'}">{uncalibrated}</div>
-      <div class="mt-2 text-sm text-muted-foreground">Uncalibrated NZB files</div>
-      <div class="mt-1 text-[11px] text-muted-foreground/70">Pending yEnc offset correction</div>
-    </div>
+    </MetricCard>
+    <MetricCard label="Never checked" value={summary.neverChecked} tone={summary.neverChecked > 0 ? 'warn' : 'neutral'} />
+    <MetricCard label="Broken symlinks" value={broken} tone={broken > 0 ? 'danger' : 'neutral'} />
+    <MetricCard label="Consistency issues" value={consistencyIssues} tone={consistencyIssues > 0 ? 'danger' : 'neutral'} detail="Available items with no symlink" />
+    <MetricCard label="Uncalibrated NZB files" value={uncalibrated} tone={uncalibrated > 0 ? 'warn' : 'neutral'} detail="Pending yEnc offset correction" />
   </section>
 
   {#if nzbStorage && nzbStorage.remaining > 0}

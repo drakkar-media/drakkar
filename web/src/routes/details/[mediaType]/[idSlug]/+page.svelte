@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   /**
    * Displays the combined TMDB "discover" info and local library/queue state
    * for a single movie or TV show: season/episode browser, the manual-scrape
@@ -622,7 +623,7 @@
 <svelte:head><title>{detail?.title ?? 'Details'} — Drakkar</title></svelte:head>
 
 {#if loading}
-  <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">Loading details…</div>
+  <EmptyState>Loading details…</EmptyState>
 {:else if detail}
   <div class="grid gap-5.5">
     <section class="hero relative overflow-hidden rounded-[28px] border border-white/[0.08]">
@@ -967,7 +968,7 @@
     </section>
   </div>
 {:else}
-  <div class="rounded-[20px] border border-white/[0.06] bg-white/[0.02] p-7 text-center text-muted-foreground">No details found.</div>
+  <EmptyState>No details found.</EmptyState>
 {/if}
 
 {#if showReleasePicker}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   /**
    * Provides free-text NZBHydra2 search outside the normal candidate pipeline.
    *
@@ -111,7 +112,7 @@
 </form>
 
 {#if searched && results.length === 0}
-  <div class="rounded-xl border border-border bg-muted/40 p-8 text-center text-sm text-muted-foreground">No results for “{lastQuery}”.</div>
+  <EmptyState>No results for “{lastQuery}”.</EmptyState>
 {:else if results.length > 0}
   <Panel title="Candidates" subtitle={`Scored against ${scoredWith ? `profile “${scoredWith}”` : 'built-in defaults (no quality profile found)'}. Click NZB to download via NZBHydra.`}>
     <Table.Root>

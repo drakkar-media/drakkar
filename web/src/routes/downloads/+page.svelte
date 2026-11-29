@@ -23,6 +23,7 @@
   import Button from '#lib/components/Button.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
+  import MetricCard from '#lib/components/MetricCard.svelte';
   import { api, subscribeEvents } from '#lib/api.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { runAction, confirmed } from '#lib/actions.js';
@@ -428,18 +429,9 @@
 </PageHeader>
 
 <section class="mb-5 grid grid-cols-2 gap-3.5 sm:grid-cols-3">
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{queueItems.length}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Active queue jobs</div>
-  </div>
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{allHistoryItems.length}</div>
-    <div class="mt-2 text-sm text-muted-foreground">History rows</div>
-  </div>
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{failedItems.length}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Failed items</div>
-  </div>
+  <MetricCard label="Active queue jobs" value={queueItems.length} />
+  <MetricCard label="History rows" value={allHistoryItems.length} />
+  <MetricCard label="Failed items" value={failedItems.length} tone={failedItems.length > 0 ? 'danger' : 'neutral'} />
 </section>
 
 <form class="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" on:submit|preventDefault={async () => {

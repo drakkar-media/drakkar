@@ -15,6 +15,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Button from '#lib/components/Button.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
+  import Alert from '#lib/components/Alert.svelte';
   import * as Table from '#lib/components/ui/table/index.js';
   import * as Select from '#lib/components/ui/select/index.js';
   import { api } from '#lib/api.js';
@@ -136,7 +137,7 @@
   </a>
 </PageHeader>
 
-{#if loadError}<div class="mb-3 rounded-xl px-3.5 py-2.5 text-sm bg-status-failed/15 text-status-failed">Error: {loadError}</div>{/if}
+{#if loadError}<div class="mb-3"><Alert title="Could not load logs">{loadError}</Alert></div>{/if}
 
 <div class="mb-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto]">
   <div class="flex h-11 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">

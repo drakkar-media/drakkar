@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   /**
    * Displays the monitored media library as a filterable, paginated poster grid.
    *
@@ -265,8 +266,8 @@
       </div>
     {/if}
   {:else if loading}
-    <div class="rounded-xl border border-border bg-white/[0.02] p-8 text-center text-sm text-muted-foreground">Loading library…</div>
+    <EmptyState>Loading library…</EmptyState>
   {:else}
-    <div class="rounded-xl border border-border bg-white/[0.02] p-8 text-center text-sm text-muted-foreground">No titles match the current filter.</div>
+    <EmptyState>No titles match the current filter.</EmptyState>
   {/if}
 </div>

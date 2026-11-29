@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MetricCard from '#lib/components/MetricCard.svelte';
   /**
    * Displays connection/readiness status for every backend-dependent service
    * (NZBHydra2, usenet providers, Seerr, metadata sources, VFS mount) plus
@@ -169,13 +170,7 @@
 {#if status}
   <section class="mb-5 grid grid-cols-2 gap-3.5 md:grid-cols-4">
     {#each runtimeCards as card}
-      <div class="rounded-xl border border-border bg-white/[0.03] px-4 py-3.5">
-        <div
-          class="text-2xl font-bold leading-none"
-          class:text-status-available={card.tone === 'ok'} class:text-status-warning={card.tone === 'warn'} class:text-primary={card.tone === 'primary'}
-        >{card.value}</div>
-        <div class="mt-2 text-sm text-muted-foreground">{card.label}</div>
-      </div>
+      <MetricCard label={card.label} value={card.value} tone={card.tone === 'ok' ? 'ok' : card.tone === 'warn' ? 'warn' : card.tone === 'primary' ? 'primary' : 'neutral'} />
     {/each}
   </section>
 

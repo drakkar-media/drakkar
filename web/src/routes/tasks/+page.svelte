@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MetricCard from '#lib/components/MetricCard.svelte';
   /**
    * Displays the scheduled-task control plane: automated background jobs
    * (indexing, publishing, maintenance) driven by the backend scheduler, plus
@@ -192,22 +193,10 @@
 </PageHeader>
 
 <section class="mb-5 grid grid-cols-2 gap-3.5 md:grid-cols-4">
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{automatedCount}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Automated schedules</div>
-  </div>
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{operationsCount}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Manual operations</div>
-  </div>
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none" class:text-status-warning={runningCount > 0}>{runningCount}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Currently running</div>
-  </div>
-  <div class="rounded-xl border border-border bg-card/80 px-4 py-3.5">
-    <div class="text-2xl font-bold leading-none">{lastRunCount}</div>
-    <div class="mt-2 text-sm text-muted-foreground">Executed this session</div>
-  </div>
+  <MetricCard label="Automated schedules" value={automatedCount} />
+  <MetricCard label="Manual operations" value={operationsCount} />
+  <MetricCard label="Currently running" value={runningCount} tone={runningCount > 0 ? 'warn' : 'neutral'} />
+  <MetricCard label="Executed this session" value={lastRunCount} />
 </section>
 
 <Panel title="Scheduled Tasks" subtitle="Automated tasks driven by the backend scheduler. IDs match live schedule state.">
