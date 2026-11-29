@@ -158,7 +158,20 @@ func safeFetchClient(trustedUpstreamURLs []string) *http.Client {
 						}
 					}
 				}
-				return dial(ctx, network, net.JoinHostPort(ips[0].String(), port))
+				// Try every validated address: the first may be IPv6 on an
+				// IPv4-only route (tunnel or network).
+				var lastErr error
+				for _, ip := range ips {
+					conn, err := dial(ctx, network, net.JoinHostPort(ip.String(), port))
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
+					if ctx.Err() != nil {
+						break
+					}
+				}
+				return nil, lastErr
 			},
 		},
 	}

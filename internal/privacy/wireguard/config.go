@@ -77,9 +77,10 @@ func ParseConfig(text string) (*Config, error) {
 	inInterface := false
 
 	haveInterface := false
+	text = strings.TrimPrefix(text, "\ufeff") // UTF-8 BOM from some exporters
 	lines := strings.Split(text, "\n")
 	for i, raw := range lines {
-		line := strings.TrimSpace(raw)
+		line := strings.TrimSpace(stripInlineComment(raw))
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
@@ -139,6 +140,15 @@ func ParseConfig(text string) (*Config, error) {
 	return cfg, nil
 }
 
+// stripInlineComment drops a trailing "# ..." comment (base64 keys never
+// contain '#').
+func stripInlineComment(line string) string {
+	if i := strings.IndexByte(line, '#'); i > 0 {
+		return line[:i]
+	}
+	return line
+}
+
 func splitKV(line string) (key, value string, ok bool) {
 	idx := strings.IndexByte(line, '=')
 	if idx < 0 {
@@ -177,7 +187,7 @@ func applyInterfaceField(cfg *Config, key, value string) error {
 			}
 			addr, err := netip.ParseAddr(part)
 			if err != nil {
-				return fmt.Errorf("invalid DNS address %q: %w", part, err)
+				continue // a search domain (wg-quick allows them), not a server
 			}
 			cfg.DNS = append(cfg.DNS, addr)
 		}
@@ -187,7 +197,7 @@ func applyInterfaceField(cfg *Config, key, value string) error {
 			return fmt.Errorf("unsupported configuration: invalid MTU %q", value)
 		}
 		cfg.MTU = mtu
-	case "listenport", "table", "preup", "postup", "predown", "postdown", "saveconfig":
+	case "listenport", "table", "preup", "postup", "predown", "postdown", "saveconfig", "fwmark":
 		// Recognized but not applicable to a userspace outbound-only tunnel.
 	default:
 		return fmt.Errorf("unsupported configuration: unknown Interface field %q", key)
@@ -200,13 +210,13 @@ func applyPeerField(p *Peer, key, value string) error {
 	case "publickey":
 		hexKey, err := keyToHex(value)
 		if err != nil {
-			return fmt.Errorf("malformed private key: peer public key: %w", err)
+			return fmt.Errorf("malformed peer public key: %w", err)
 		}
 		p.PublicKeyHex = hexKey
 	case "presharedkey":
 		hexKey, err := keyToHex(value)
 		if err != nil {
-			return fmt.Errorf("malformed private key: preshared key: %w", err)
+			return fmt.Errorf("malformed preshared key: %w", err)
 		}
 		p.PresharedKeyHex = hexKey
 	case "endpoint":
@@ -231,6 +241,10 @@ func applyPeerField(p *Peer, key, value string) error {
 			p.AllowedIPs = append(p.AllowedIPs, prefix)
 		}
 	case "persistentkeepalive":
+		if strings.EqualFold(value, "off") {
+			p.PersistentKeepalive = 0
+			break
+		}
 		ka, err := strconv.Atoi(value)
 		if err != nil || ka < 0 {
 			return fmt.Errorf("unsupported configuration: invalid PersistentKeepalive %q", value)

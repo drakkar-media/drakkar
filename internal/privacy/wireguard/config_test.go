@@ -132,3 +132,16 @@ func TestParseConfigNeverReturnsRawKeysAsBase64(t *testing.T) {
 	summary := cfg.Summary()
 	_ = summary
 }
+
+func TestParseConfigAcceptsCommonExportVariants(t *testing.T) {
+	_, pub := genKeypair(t)
+	priv, _ := genKeypair(t)
+	text := "\ufeff[Interface]\r\nPrivateKey = " + priv + " # mine\r\nAddress = 10.0.0.2/32\r\nDNS = 10.0.0.1, vpn.lan\r\nFwMark = 51820\r\n\r\n[Peer]\r\nPublicKey = " + pub + "\r\nAllowedIPs = 0.0.0.0/0\r\nEndpoint = vpn.example.com:51820\r\nPersistentKeepalive = off\r\n"
+	cfg, err := ParseConfig(text)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(cfg.DNS) != 1 || cfg.Peers[0].PersistentKeepalive != 0 || cfg.Peers[0].Endpoint != "vpn.example.com:51820" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
