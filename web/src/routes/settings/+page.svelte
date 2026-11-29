@@ -1082,15 +1082,18 @@
               </label>
               <label class="form-field">
                 <span>Search Cache TTL (s)</span>
-                <input type="number" bind:value={draft.nzbhydra2.searchCacheTtlSeconds} min="0" />
+                <input type="number" bind:value={draft.nzbhydra2.searchCacheTtlSeconds} min="0" placeholder="0" />
+                <small class="field-hint">How long identical searches reuse results. 0 = no caching.</small>
               </label>
               <label class="form-field">
                 <span>Feed Cache TTL (s)</span>
-                <input type="number" bind:value={draft.nzbhydra2.feedCacheTtlSeconds} min="0" />
+                <input type="number" bind:value={draft.nzbhydra2.feedCacheTtlSeconds} min="0" placeholder="0" />
+                <small class="field-hint">How long RSS feed results are reused. 0 = no caching.</small>
               </label>
               <label class="form-field">
                 <span>Feed Max Results</span>
-                <input type="number" bind:value={draft.nzbhydra2.feedMaxResults} min="0" />
+                <input type="number" bind:value={draft.nzbhydra2.feedMaxResults} min="0" placeholder="1200" />
+                <small class="field-hint">Results read per RSS pass. 0 = default (1200).</small>
               </label>
             </div>
           </Panel>
@@ -1338,43 +1341,6 @@
             </div>
           </Panel>
 
-          <Panel title="Watch Folder" subtitle="NZB files dropped here are imported automatically (path inside the Drakkar container). Imported files move to .imported/, failures to .failed/.">
-            <div class="form-grid">
-              <label class="form-field">
-                <span>Folder <small class="field-hint-inline">(empty = off)</small></span>
-                <input type="text" bind:value={draft.library.watchDir} placeholder="/app/data/watch" autocomplete="off" />
-              </label>
-            </div>
-          </Panel>
-
-          <Panel title="Default Quality Profiles" subtitle="Fallback profiles used when Seerr doesn't specify one.">
-            <div class="form-grid">
-              <label class="form-field">
-                <span>Default Movie Profile</span>
-                <Select.Root type="single" bind:value={draft.library.defaultMovieProfile}>
-                  <Select.Trigger class="w-full">{profileOptionLabel(draft.library.defaultMovieProfile)}</Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="">— none —</Select.Item>
-                    {#each profiles as p}
-                      <Select.Item value={p.name}>{p.name}{p.isDefault ? ' (default)' : ''}</Select.Item>
-                    {/each}
-                  </Select.Content>
-                </Select.Root>
-              </label>
-              <label class="form-field">
-                <span>Default TV Profile</span>
-                <Select.Root type="single" bind:value={draft.library.defaultTvProfile}>
-                  <Select.Trigger class="w-full">{profileOptionLabel(draft.library.defaultTvProfile)}</Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="">— none —</Select.Item>
-                    {#each profiles as p}
-                      <Select.Item value={p.name}>{p.name}{p.isDefault ? ' (default)' : ''}</Select.Item>
-                    {/each}
-                  </Select.Content>
-                </Select.Root>
-              </label>
-            </div>
-          </Panel>
         </div>
 
       {:else}
@@ -1518,28 +1484,28 @@
             </label>
             <label class="form-field">
               <span>Retention (days)</span>
-              <input type="number" min="0" bind:value={draft.indexer.retentionDays} />
+              <input type="number" min="0" bind:value={draft.indexer.retentionDays} placeholder="0 = unlimited" />
               <small class="field-hint">Skip releases older than this. Set to match your Usenet provider's retention. 0 = unlimited. Applies immediately.</small>
             </label>
             <label class="form-field">
               <span>Maximum Size (MB)</span>
-              <input type="number" min="0" bind:value={draft.indexer.maximumSizeMB} />
+              <input type="number" min="0" bind:value={draft.indexer.maximumSizeMB} placeholder="0 = no limit" />
               <small class="field-hint">Reject releases larger than this. 0 = no limit. Sonarr/Radarr default: 0. Applies immediately.</small>
             </label>
             <label class="form-field">
               <span>Search Delay (ms)</span>
-              <input type="number" min="0" bind:value={draft.indexer.searchDelayMs} />
-              <small class="field-hint">Minimum delay between consecutive NZBHydra2 API calls. 0 = no throttle (Sonarr/Radarr behaviour — NZBHydra2 handles per-indexer rate limiting). Applies immediately.</small>
+              <input type="number" min="0" bind:value={draft.indexer.searchDelayMs} placeholder="2000" />
+              <small class="field-hint">Minimum delay between consecutive NZBHydra2 API calls. Default: 2000; 0 uses the default. Applies immediately.</small>
             </label>
             <label class="form-field">
               <span>Background Search Workers</span>
               <input type="number" min="1" bind:value={draft.indexer.backgroundSearchWorkers} />
-              <small class="field-hint">Concurrent BullMQ workers used for missing-item and backlog searches. Higher values drain big queues faster but increase Hydra/indexer load. Applies immediately.</small>
+              <small class="field-hint">Concurrent background workers for missing-item and backlog searches. Higher values drain big queues faster but increase Hydra/indexer load. Applies immediately.</small>
             </label>
             <label class="form-field">
               <span>Release Grace Period (hours)</span>
-              <input type="number" min="0" bind:value={draft.indexer.releaseGraceHours} />
-              <small class="field-hint">Don't search for a movie/episode until this many hours after its release/air date — a release posts at a specific time, not literally at midnight the moment the calendar date flips. 0 = search the instant the release day starts. Default: 12. Applies immediately.</small>
+              <input type="number" min="0" bind:value={draft.indexer.releaseGraceHours} placeholder="12" />
+              <small class="field-hint">Don't search for a movie/episode until this many hours after its release/air date — a release posts at a specific time, not literally at midnight the moment the calendar date flips. Default: 12; 0 uses the default. Applies immediately.</small>
             </label>
           </div>
         </Panel>
@@ -1774,6 +1740,47 @@
           </div>
         </Panel>
       </div>
+      {#if draft}
+        <div class="grid-2 mt-4">
+            <Panel title="Watch Folder" subtitle="NZB files dropped here are imported automatically (path inside the Drakkar container). Imported files move to .imported/, failures to .failed/.">
+              <div class="form-grid">
+                <label class="form-field">
+                  <span>Folder <small class="field-hint-inline">(empty = off)</small></span>
+                  <input type="text" bind:value={draft.library.watchDir} placeholder="/app/data/watch" autocomplete="off" />
+                </label>
+              </div>
+            </Panel>
+
+            <Panel title="Default Quality Profiles" subtitle="Fallback profiles used when Seerr doesn't specify one.">
+              <div class="form-grid">
+                <label class="form-field">
+                  <span>Default Movie Profile</span>
+                  <Select.Root type="single" bind:value={draft.library.defaultMovieProfile}>
+                    <Select.Trigger class="w-full">{profileOptionLabel(draft.library.defaultMovieProfile)}</Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="">— none —</Select.Item>
+                      {#each profiles as p}
+                        <Select.Item value={p.name}>{p.name}{p.isDefault ? ' (default)' : ''}</Select.Item>
+                      {/each}
+                    </Select.Content>
+                  </Select.Root>
+                </label>
+                <label class="form-field">
+                  <span>Default TV Profile</span>
+                  <Select.Root type="single" bind:value={draft.library.defaultTvProfile}>
+                    <Select.Trigger class="w-full">{profileOptionLabel(draft.library.defaultTvProfile)}</Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="">— none —</Select.Item>
+                      {#each profiles as p}
+                        <Select.Item value={p.name}>{p.name}{p.isDefault ? ' (default)' : ''}</Select.Item>
+                      {/each}
+                    </Select.Content>
+                  </Select.Root>
+                </label>
+              </div>
+            </Panel>
+        </div>
+      {/if}
 
     <!-- RULES -->
     {:else if activeTab === 'rules'}
