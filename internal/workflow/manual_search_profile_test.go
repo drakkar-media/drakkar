@@ -91,3 +91,20 @@ func TestManualSearchScoresAgainstSelectedProfile(t *testing.T) {
 		t.Fatalf("default HD profile should accept both and rank 2160p first: %+v", items)
 	}
 }
+
+func TestIndexerReliabilityAdjustment(t *testing.T) {
+	cases := []struct {
+		st   database.IndexerStat
+		want int
+	}{
+		{database.IndexerStat{Grabs: 5, SuccessRate: 0.1}, 0},   // too few grabs to judge
+		{database.IndexerStat{Grabs: 50, SuccessRate: 0.95}, 0}, // reliable
+		{database.IndexerStat{Grabs: 50, SuccessRate: 0.5}, -70},
+		{database.IndexerStat{Grabs: 50, SuccessRate: 0.0}, -100},
+	}
+	for _, c := range cases {
+		if got := indexerReliabilityAdjustment(c.st); got != c.want {
+			t.Errorf("%+v: got %d want %d", c.st, got, c.want)
+		}
+	}
+}

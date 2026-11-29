@@ -5529,6 +5529,18 @@ func (s *Service) loadBlockRules(ctx context.Context) []ranking.BlockRule {
 
 // loadIndexerPolicyMap fetches the enabled indexer policy score modifiers.
 // Results are cached for 5 minutes (O-04). Returns nil on error.
+// indexerReliabilityAdjustment penalises an indexer whose grabs failed
+// more than 15% of the time over at least 10 grabs: up to -100 points
+// (about the gap between two resolution tiers) at a 35% success rate or
+// worse, nothing for a reliable one.
+func indexerReliabilityAdjustment(st database.IndexerStat) int {
+	const minGrabs, target = 10, 0.85
+	if st.Grabs < minGrabs || st.SuccessRate >= target {
+		return 0
+	}
+	return -min(100, int((target-st.SuccessRate)*200+0.5))
+}
+
 func (s *Service) loadIndexerPolicyMap(ctx context.Context) map[string]int {
 	if s == nil || s.repo == nil {
 		return nil
@@ -5548,6 +5560,21 @@ func (s *Service) loadIndexerPolicyMap(ctx context.Context) map[string]int {
 	m, err := s.repo.LoadIndexerPolicyMap(ctx)
 	if err != nil {
 		return nil
+	}
+	if m == nil {
+		m = map[string]int{}
+	}
+	// On top of the manual per-indexer score modifier, indexers whose grabs
+	// keep failing (broken, incomplete or fake releases) are ranked down
+	// automatically, based on the last 30 days.
+	if sr, ok := s.repo.(interface {
+		ListIndexerStats(ctx context.Context, days int) ([]database.IndexerStat, error)
+	}); ok {
+		if stats, err := sr.ListIndexerStats(ctx, 30); err == nil {
+			for _, st := range stats {
+				m[st.Indexer] += indexerReliabilityAdjustment(st)
+			}
+		}
 	}
 
 	cached := make(map[string]int, len(m))

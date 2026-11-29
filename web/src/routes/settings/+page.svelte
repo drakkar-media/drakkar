@@ -397,6 +397,7 @@
 
   // ── Indexer Policies tab state ──────────────────────────────────────────────
   let indexerPolicies: IndexerPolicy[] = [];
+  let indexerStats: { indexer: string; grabs: number; failures: number; successRate: number }[] = [];
   let editingPolicy: IndexerPolicy | null = null;
   let ipSaving = false;
 
@@ -405,6 +406,9 @@
       const res = await api.listIndexerPolicies();
       indexerPolicies = res.items ?? [];
     } catch { /* ignore */ }
+    try {
+      indexerStats = (await api.indexerStats(30)).items ?? [];
+    } catch { indexerStats = []; }
   }
 
   async function saveIndexerPolicy() {
@@ -1702,6 +1706,37 @@
           </Button>
         </div>
       {/if}
+
+      <Panel title="Indexer Reliability" subtitle="Grabs and failed releases (broken, incomplete or fake content) per indexer over the last 30 days. Indexers below 85% success are ranked down automatically, on top of any policy below.">
+        {#if indexerStats.length === 0}
+          <div class="text-sm text-muted-foreground">No grabs recorded yet.</div>
+        {:else}
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                  <th class="py-1.5 pr-4 font-semibold">Indexer</th>
+                  <th class="py-1.5 pr-4 font-semibold">Grabs</th>
+                  <th class="py-1.5 pr-4 font-semibold">Failed</th>
+                  <th class="py-1.5 font-semibold">Success</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each indexerStats as st (st.indexer)}
+                  <tr class="border-t border-border">
+                    <td class="py-1.5 pr-4 font-medium">{st.indexer}</td>
+                    <td class="py-1.5 pr-4 font-mono">{st.grabs}</td>
+                    <td class="py-1.5 pr-4 font-mono">{st.failures}</td>
+                    <td class="py-1.5 font-mono" style={st.grabs >= 10 && st.successRate < 0.85 ? 'color: hsl(var(--status-failed))' : undefined}>
+                      {Math.round(st.successRate * 100)}%{st.grabs < 10 ? ' (few grabs)' : ''}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </Panel>
 
       <Panel title="Per-Indexer Policies" subtitle="Assign a static score modifier to releases from a specific indexer. Positive boosts, negative penalises.">
         <div class="settings-list-layout">

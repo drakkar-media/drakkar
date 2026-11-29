@@ -1192,6 +1192,9 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 		} else if deleted > 0 {
 			logger.Info().Int64("deletedRows", deleted).Msg("monitoring: pruned old grab history")
 		}
+		if _, err := db.PruneIndexerStats(ctx, 400); err != nil {
+			logger.Error().Err(err).Msg("monitoring: indexer stats prune error")
+		}
 		if deleted, err := db.PruneExpiredBlocklistItems(ctx, 30*24*time.Hour); err != nil {
 			logger.Error().Err(err).Msg("monitoring: expired blocklist prune error")
 		} else if deleted > 0 {

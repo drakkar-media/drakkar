@@ -1959,6 +1959,9 @@ func (db *DB) ReplaceSearchCandidates(ctx context.Context, libraryItemID int64, 
 		); err != nil {
 			return nil, err
 		}
+		if err = recordIndexerGrab(ctx, tx, candidate.IndexerName); err != nil {
+			return nil, err
+		}
 		break
 	}
 
@@ -2114,6 +2117,9 @@ func (db *DB) PromoteExistingCandidate(ctx context.Context, libraryItemID int64)
 		values ($1, $2, $3, $4, $5, $6)`,
 		libraryItemID, releaseCandidateID, title, indexerName, score, resolution,
 	); err != nil {
+		return nil, err
+	}
+	if err = recordIndexerGrab(ctx, tx, indexerName); err != nil {
 		return nil, err
 	}
 	if _, err = tx.ExecContext(ctx, `
@@ -3177,6 +3183,12 @@ func (db *DB) FailSelectedReleaseAndPromoteNext(ctx context.Context, selectedRel
 			return nil, fmt.Errorf("fail/select-rc-title (rc=%d): %w", releaseCandidateID, err)
 		}
 		pendingBlocklistKeys = blocklistKeysForRelease(scopeKey, title, externalURL, indexerName, sizeBytes, postedAt)
+		// A content failure (the release itself was bad) counts against its
+		// indexer; indexer-unreachable and similar transient reasons never
+		// reach this branch.
+		if err = recordIndexerFailure(ctx, tx, indexerName); err != nil {
+			return nil, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `
 		delete from selected_releases

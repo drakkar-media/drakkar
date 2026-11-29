@@ -416,6 +416,8 @@ export const api = {
   importCustomFormats: (formats: CustomFormat[]) =>
     request<{ imported: number; total: number }>('/api/custom-formats/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formats) }),
   // Indexer policies
+  indexerStats: (days = 30) =>
+    request<{ items: { indexer: string; grabs: number; failures: number; successRate: number }[] }>(`/api/indexer-stats?days=${days}`),
   listIndexerPolicies: () => request<{ items: IndexerPolicy[] }>('/api/indexer-policies'),
   upsertIndexerPolicy: (p: IndexerPolicy) =>
     request<IndexerPolicy>('/api/indexer-policies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }),

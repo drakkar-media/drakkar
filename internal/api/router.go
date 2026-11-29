@@ -2705,6 +2705,27 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 	// ── Grab history ────────────────────────────────────────────────────────────
 	// Download the NZB behind a library item's current release (backup,
 	// debugging, handing a release to another tool).
+	// Per-indexer grab/failure totals (last ?days=30). Failing indexers are
+	// also ranked down automatically.
+	r.Get("/api/indexer-stats", func(w http.ResponseWriter, r *http.Request) {
+		src, ok := healthRepo.(interface {
+			ListIndexerStats(ctx context.Context, days int) ([]database.IndexerStat, error)
+		})
+		if !ok {
+			respondJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+			return
+		}
+		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+		items, err := src.ListIndexerStats(r.Context(), days)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if items == nil {
+			items = []database.IndexerStat{}
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"items": items})
+	})
 	r.Get("/api/library/{id}/nzb", func(w http.ResponseWriter, r *http.Request) {
 		src, ok := healthRepo.(interface {
 			StoredNZBForLibraryItem(ctx context.Context, libraryItemID int64) (string, []byte, error)
