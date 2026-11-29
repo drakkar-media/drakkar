@@ -208,6 +208,7 @@ type (
 		Kind     string `json:"kind,omitempty" jsonschema:"movie, tv or all (default all)"`
 		State    string `json:"state,omitempty" jsonschema:"all, available, active, failed or missing (default all)"`
 		Query    string `json:"query,omitempty" jsonschema:"optional title filter"`
+		Sort     string `json:"sort,omitempty" jsonschema:"status (needs attention first, default), added, title or year"`
 		Page     int    `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
 		PageSize int    `json:"pageSize,omitempty" jsonschema:"items per page, max 200 (default 50)"`
 	}
@@ -271,6 +272,7 @@ func registerMCPTools(s *mcp.Server, next http.Handler) {
 			setIf("kind", in.Kind)
 			setIf("state", in.State)
 			setIf("q", in.Query)
+			setIf("sort", in.Sort)
 			page, size := max(in.Page, 1), in.PageSize
 			if size <= 0 {
 				size = 50

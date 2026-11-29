@@ -1004,6 +1004,16 @@
             "description": "Title search"
           },
           {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["status", "added", "title", "year"],
+              "default": "status"
+            },
+            "description": "status puts items needing attention first; added and year are newest first"
+          },
+          {
             "name": "kind",
             "in": "query",
             "schema": {

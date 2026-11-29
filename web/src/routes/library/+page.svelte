@@ -23,6 +23,7 @@
   import Pagination from '#lib/components/Pagination.svelte';
   import PosterCard from '#lib/components/PosterCard.svelte';
   import MetricCard from '#lib/components/MetricCard.svelte';
+  import * as Select from '#lib/components/ui/select/index.js';
   import Button from '#lib/components/Button.svelte';
   import { api, subscribeEvents } from '#lib/api.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
@@ -38,6 +39,9 @@
   let query = '';
   let kind = 'all';
   let stateFilter = 'all';
+  let sortBy = 'status';
+  const sortLabels: Record<string, string> = { status: 'Needs attention first', added: 'Recently added', title: 'Title A–Z', year: 'Newest release' };
+  let loadToken = 0;
   let currentPage = 1;
   const pageSize = 40;
 
@@ -55,14 +59,17 @@
   }
 
   async function loadLibrary() {
+    const token = ++loadToken;
     loading = true;
     try {
-      libraryPage = await api.library({ page: currentPage, pageSize, q: query.trim(), kind, state: stateFilter });
+      const result = await api.library({ page: currentPage, pageSize, q: query.trim(), kind, state: stateFilter, sort: sortBy });
+      if (token !== loadToken) return; // a newer request superseded this one
+      libraryPage = result;
       items = libraryPage.items;
     } catch (err) {
-      toastError(errorMessage(err));
+      if (token === loadToken) toastError(errorMessage(err));
     } finally {
-      loading = false;
+      if (token === loadToken) loading = false;
     }
   }
 
@@ -91,12 +98,15 @@
     else url.searchParams.delete('q');
     if (stateFilter === 'all') url.searchParams.delete('state');
     else url.searchParams.set('state', stateFilter);
+    if (sortBy === 'status') url.searchParams.delete('sort');
+    else url.searchParams.set('sort', sortBy);
     if (currentPage <= 1) url.searchParams.delete('page');
     else url.searchParams.set('page', String(currentPage));
     void goto(`${url.pathname}?${url.searchParams.toString()}`, { replace: true, reset: false });
   }
 
-  function updateFilters(next: { kind?: string; q?: string; state?: string }) {
+  function updateFilters(next: { kind?: string; q?: string; state?: string; sort?: string }) {
+    sortBy = next.sort ?? sortBy;
     kind = next.kind ?? kind;
     query = next.q ?? query;
     stateFilter = next.state ?? stateFilter;
@@ -104,6 +114,9 @@
     void loadLibrary();
     syncUrl();
   }
+
+  // Search as you type, without a request per keystroke.
+  const debouncedSearch = debounce(() => updateFilters({ q: query }), 350);
 
   function changePage(nextPage: number) {
     currentPage = nextPage;
@@ -116,6 +129,8 @@
     kind = page.url.searchParams.get('kind') ?? 'all';
     query = page.url.searchParams.get('q') ?? '';
     stateFilter = page.url.searchParams.get('state') ?? 'all';
+    const sortParam = page.url.searchParams.get('sort') ?? 'status';
+    sortBy = sortParam in sortLabels ? sortParam : 'status';
     currentPage = Number(page.url.searchParams.get('page') ?? '1') || 1;
 
     void loadStatus();
@@ -223,6 +238,7 @@
         bind:value={query}
         placeholder="Search titles…"
         class="!h-9 pl-8 text-sm"
+        on:input={debouncedSearch}
         on:change={() => void updateFilters({ q: query })}
         on:keydown={(event) => {
           if (event.key === 'Enter') {
@@ -246,6 +262,14 @@
         on:click={() => void updateFilters({ kind: 'tv' })}
       >TV</button>
     </div>
+    <Select.Root type="single" value={sortBy} onValueChange={(v) => updateFilters({ sort: v })}>
+      <Select.Trigger class="h-9 w-full sm:w-52" aria-label="Sort library">{sortLabels[sortBy]}</Select.Trigger>
+      <Select.Content>
+        {#each Object.entries(sortLabels) as [value, label]}
+          <Select.Item {value}>{label}</Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
   </div>
 
   <!-- Poster grid -->

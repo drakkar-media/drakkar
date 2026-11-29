@@ -74,13 +74,7 @@ func (d *routerDeps) mountLibraryRoutes(r chi.Router) {
 			}
 			q := r.URL.Query()
 			filtered := filterLibraryCards(items, q.Get("kind"), q.Get("state"), q.Get("q"))
-			sort.SliceStable(filtered, func(i, j int) bool {
-				pi, pj := libStatusPriority(filtered[i]), libStatusPriority(filtered[j])
-				if pi != pj {
-					return pi < pj
-				}
-				return strings.ToLower(filtered[i].Title) < strings.ToLower(filtered[j].Title)
-			})
+			sortLibraryCards(filtered, q.Get("sort"))
 			page, _ := strconv.Atoi(q.Get("page"))
 			pageSize, _ := strconv.Atoi(q.Get("pageSize"))
 			if page < 1 {
@@ -683,5 +677,31 @@ func (d *routerDeps) mountLibraryRoutes(r chi.Router) {
 		}
 		publishMutation("tv_show.monitoring_mode", map[string]any{"tvShowId": id, "mode": body.Mode})
 		respondJSON(w, http.StatusOK, map[string]any{"tvShowId": id, "mode": body.Mode})
+	})
+}
+
+// sortLibraryCards orders the library grid. "status" (default) puts items
+// that need attention first; "title", "added" (newest first) and "year"
+// (newest first) are plain orderings with title as the tie-breaker.
+func sortLibraryCards(cards []catalog.MediaCard, mode string) {
+	title := func(i, j int) bool { return strings.ToLower(cards[i].Title) < strings.ToLower(cards[j].Title) }
+	sort.SliceStable(cards, func(i, j int) bool {
+		switch mode {
+		case "title":
+			return title(i, j)
+		case "added":
+			if !cards[i].RequestedAt.Equal(cards[j].RequestedAt) {
+				return cards[i].RequestedAt.After(cards[j].RequestedAt)
+			}
+		case "year":
+			if cards[i].Year != cards[j].Year {
+				return cards[i].Year > cards[j].Year
+			}
+		default:
+			if pi, pj := libStatusPriority(cards[i]), libStatusPriority(cards[j]); pi != pj {
+				return pi < pj
+			}
+		}
+		return title(i, j)
 	})
 }

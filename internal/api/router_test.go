@@ -16,6 +16,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/auth"
 	"github.com/drakkar-media/drakkar/internal/cache"
+	"github.com/drakkar-media/drakkar/internal/catalog"
 	"github.com/drakkar-media/drakkar/internal/config"
 	"github.com/drakkar-media/drakkar/internal/database"
 	"github.com/drakkar-media/drakkar/internal/library"
@@ -1569,5 +1570,30 @@ func TestRedactedSettingsResponseReportsSecretsWithoutValues(t *testing.T) {
 	}
 	if out.NZBHydra2.APIKey != "" {
 		t.Fatal("embedded settings fields missing or not redacted")
+	}
+}
+
+func TestSortLibraryCards(t *testing.T) {
+	now := time.Now()
+	mk := func() []catalog.MediaCard {
+		return []catalog.MediaCard{
+			{Title: "beta", Year: 2001, RequestedAt: now.Add(-time.Hour), Available: true},
+			{Title: "Alpha", Year: 2020, RequestedAt: now.Add(-2 * time.Hour), Available: true},
+			{Title: "gamma", Year: 2010, RequestedAt: now, Available: true},
+		}
+	}
+	order := func(c []catalog.MediaCard) string {
+		var out []string
+		for _, x := range c {
+			out = append(out, x.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	for mode, want := range map[string]string{"title": "Alpha,beta,gamma", "added": "gamma,beta,Alpha", "year": "Alpha,gamma,beta"} {
+		c := mk()
+		sortLibraryCards(c, mode)
+		if got := order(c); got != want {
+			t.Errorf("sort=%s: got %s, want %s", mode, got, want)
+		}
 	}
 }

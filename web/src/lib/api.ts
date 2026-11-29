@@ -154,13 +154,14 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId })
     }),
-  library: (opts?: { page?: number; pageSize?: number; q?: string; kind?: string; state?: string }) => {
+  library: (opts?: { page?: number; pageSize?: number; q?: string; kind?: string; state?: string; sort?: string }) => {
     const params = new URLSearchParams();
     if (opts?.page) params.set('page', String(opts.page));
     if (opts?.pageSize) params.set('pageSize', String(opts.pageSize));
     if (opts?.q) params.set('q', opts.q);
     if (opts?.kind && opts.kind !== 'all') params.set('kind', opts.kind);
     if (opts?.state && opts.state !== 'all') params.set('state', opts.state);
+    if (opts?.sort && opts.sort !== 'status') params.set('sort', opts.sort);
     const query = params.toString();
     return request<LibraryPage>(query ? `/api/library?${query}` : '/api/library');
   },
