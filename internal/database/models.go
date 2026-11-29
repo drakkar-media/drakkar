@@ -1,6 +1,10 @@
 package database
 
-import "time"
+import (
+	"time"
+
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
+)
 
 // QueueState represents the pipeline stage of a queue_items row, progressing
 // from the initial request through search, ranking, selection, download, and
@@ -54,8 +58,11 @@ type QueueSnapshot struct {
 // its files, segments, and any inspected archive structure -- ready to be
 // persisted.
 type ImportedNZB struct {
-	FileName       string
-	XML            []byte
+	FileName string
+	XML      []byte
+	// Store is the parsed document in nzbstore form (always set by the nzb
+	// package's builders); it is what gets persisted as nzb_documents.store.
+	Store          *nzbstore.Store
 	ExternalURL    string
 	IdempotencyKey string
 	FileCount      int

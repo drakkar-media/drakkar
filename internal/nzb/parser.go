@@ -181,20 +181,30 @@ func Parse(r io.Reader) (*Document, error) {
 		}
 		return nil, fmt.Errorf("parse nzb xml: %w", err)
 	}
+	finalizeDocument(&doc)
+	return &doc, nil
+}
+
+// finalizeDocument orders each file's segments by number and computes their
+// estimated decoded offsets. It runs after XML parsing and after rebuilding
+// a document from a store, so both paths produce identical results.
+//
+// The sort is stable: with duplicate segment numbers (seen in real posts)
+// an unstable sort could order the duplicates differently on each parse,
+// shifting every later offset between an import and a re-import.
+func finalizeDocument(doc *Document) {
 	for i := range doc.Files {
-		sort.Slice(doc.Files[i].Segments, func(a, b int) bool {
-			return doc.Files[i].Segments[a].Number < doc.Files[i].Segments[b].Number
-		})
+		segs := doc.Files[i].Segments
+		sort.SliceStable(segs, func(a, b int) bool { return segs[a].Number < segs[b].Number })
 		var offset int64
-		for j := range doc.Files[i].Segments {
-			decodedSize := estimateDecodedSize(doc.Files[i].Segments[j].Bytes)
-			doc.Files[i].Segments[j].DecodedFrom = offset
-			doc.Files[i].Segments[j].DecodedTo = offset + decodedSize
+		for j := range segs {
+			decodedSize := estimateDecodedSize(segs[j].Bytes)
+			segs[j].DecodedFrom = offset
+			segs[j].DecodedTo = offset + decodedSize
 			offset += decodedSize
-			doc.Files[i].Segments[j].MessageID = strings.TrimSpace(doc.Files[i].Segments[j].MessageID)
+			segs[j].MessageID = strings.TrimSpace(segs[j].MessageID)
 		}
 	}
-	return &doc, nil
 }
 
 // estimateDecodedSize converts the NZB segment encoded byte count to an

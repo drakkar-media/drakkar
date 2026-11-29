@@ -18,6 +18,7 @@ import (
 
 	"github.com/drakkar-media/drakkar/internal/archive"
 	"github.com/drakkar-media/drakkar/internal/database"
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
 )
 
 var (
@@ -155,6 +156,7 @@ func (i *Importer) importFromOpenFile(ctx context.Context, sink ImportSink, rawF
 	queueItem, err := sink.CreateImportedNZB(ctx, database.ImportedNZB{
 		FileName:        sanitizeFileName(StripPasswordFromName(rawFileName)),
 		XML:             raw,
+		Store:           StoreFromDocument(document),
 		IdempotencyKey:  "manual-nzb:" + hex.EncodeToString(hasher.Sum(nil)),
 		FileCount:       len(document.Files),
 		SegmentCount:    countSegments(document),
@@ -181,10 +183,24 @@ func BuildImportedNZB(fileName string, raw []byte, idempotencyKey string, extern
 	if err != nil {
 		return database.ImportedNZB{}, err
 	}
+	imported := buildImported(document, StoreFromDocument(document), fileName, idempotencyKey, externalURL)
+	imported.XML = raw
+	return imported, nil
+}
+
+// BuildImportedNZBFromStore is BuildImportedNZB for an NZB already held as a
+// store (retry and repair from the stored document): it produces the same
+// files, segments, offsets and archive password as importing the original
+// XML. XML is left empty; callers needing a document use store.ToXML.
+func BuildImportedNZBFromStore(fileName string, store *nzbstore.Store, idempotencyKey, externalURL string) database.ImportedNZB {
+	return buildImported(DocumentFromStore(store), store, fileName, idempotencyKey, externalURL)
+}
+
+func buildImported(document *Document, store *nzbstore.Store, fileName, idempotencyKey, externalURL string) database.ImportedNZB {
 	files := importedFiles(document)
 	return database.ImportedNZB{
 		FileName:        sanitizeFileName(StripPasswordFromName(fileName)),
-		XML:             raw,
+		Store:           store,
 		ExternalURL:     externalURL,
 		IdempotencyKey:  idempotencyKey,
 		FileCount:       len(document.Files),
@@ -192,7 +208,7 @@ func BuildImportedNZB(fileName string, raw []byte, idempotencyKey string, extern
 		Files:           files,
 		Archives:        archive.DetectImportedArchives(files),
 		ArchivePassword: document.ArchivePassword(fileName),
-	}, nil
+	}
 }
 
 // sanitizeFileName strips any directory components from name and
