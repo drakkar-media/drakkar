@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"sync"
 	"time"
 
@@ -112,7 +113,7 @@ func buildArticleSourceChain(ctx context.Context, rt config.Runtime, usenetCfg c
 		}
 	}
 	interactiveWorkers, readAheadWorkers := splitForegroundWorkers(maxDownloadConnections, usenetCfg.StreamingPriorityPct)
-	for _, provider := range usenetCfg.Providers {
+	for _, provider := range orderedProviders(usenetCfg.Providers) {
 		if !provider.Enabled || provider.Host == "" {
 			continue
 		}
@@ -325,4 +326,20 @@ func (d *dynamicArticleSource) DecodedSize(ctx context.Context, messageID string
 		return 0, errNoUsenetProviders
 	}
 	return c.fetcher.DecodedSize(ctx, messageID)
+}
+
+// orderedProviders returns providers in the order FallbackSource should try
+// them: primaries before backup servers, then by Priority (lower first),
+// then in configuration order. Priority and Backup were configurable in the
+// UI but ignored -- providers were always tried in list order, so a backup
+// (often a metered block account) could be hit before a primary.
+func orderedProviders(providers []config.UsenetProvider) []config.UsenetProvider {
+	out := append([]config.UsenetProvider(nil), providers...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Backup != out[j].Backup {
+			return !out[i].Backup
+		}
+		return out[i].Priority < out[j].Priority
+	})
+	return out
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,5 +188,21 @@ func TestDynamicArticleSourceNoProvidersReturnsClearError(t *testing.T) {
 	}
 	if err := src.Exists(context.Background(), "msg"); err != errNoUsenetProviders {
 		t.Fatalf("expected errNoUsenetProviders, got %v", err)
+	}
+}
+
+func TestOrderedProvidersPrimariesThenPriority(t *testing.T) {
+	got := orderedProviders([]config.UsenetProvider{
+		{Name: "backup", Backup: true, Priority: 0},
+		{Name: "second", Priority: 2},
+		{Name: "first", Priority: 1},
+		{Name: "tie", Priority: 2},
+	})
+	var names []string
+	for _, p := range got {
+		names = append(names, p.Name)
+	}
+	if strings.Join(names, ",") != "first,second,tie,backup" {
+		t.Fatalf("order = %v", names)
 	}
 }
