@@ -1346,7 +1346,7 @@ func (s *Service) selectedEpisodes(ctx context.Context, detail LibraryDetail) ma
 	if detail.SelectedReleaseID == nil {
 		return out
 	}
-	re := regexp.MustCompile(`(?i)s(\d{1,2})e(\d{1,2})`)
+	re := reDetailEpisodeToken
 	rows, err := s.detailReleaseTitles(ctx, *detail.SelectedReleaseID)
 	if err != nil {
 		return out
@@ -1519,9 +1519,14 @@ func fallbackTVSeasonsFromRows(rows []showEpisodeRow) []SeasonDetail {
 // with "complete"/"pack"), or 0 if the title does not look like a season
 // pack. Used to distinguish a season-pack release from a single episode that
 // happens to match the same "S02" prefix.
+// Compiled once; these used to be recompiled on every call.
+var (
+	reDetailEpisodeToken = regexp.MustCompile(`(?i)s(\d{1,2})e(\d{1,2})`)
+	reSeasonPackNumber   = regexp.MustCompile(`(?i)(?:season|s)(\d{1,2})`)
+)
+
 func seasonPackNumber(title string) int {
-	re := regexp.MustCompile(`(?i)(?:season|s)(\d{1,2})`)
-	match := re.FindStringSubmatch(title)
+	match := reSeasonPackNumber.FindStringSubmatch(title)
 	if len(match) != 2 {
 		return 0
 	}

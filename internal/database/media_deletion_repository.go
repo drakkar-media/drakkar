@@ -265,6 +265,9 @@ func (db *DB) ListPendingMediaCleanupJobs(ctx context.Context, limit int) ([]Med
 	return out, rows.Err()
 }
 
+// maxMediaCleanupAttempts bounds retries of a failing cleanup job.
+const maxMediaCleanupAttempts = 30
+
 // RecordMediaCleanupAttempt marks a cleanup job complete on success or
 // schedules an exponentially backed-off retry after a failure.
 func (db *DB) RecordMediaCleanupAttempt(ctx context.Context, jobID int64, cleanupErr error) error {
@@ -284,10 +287,19 @@ func (db *DB) RecordMediaCleanupAttempt(ctx context.Context, jobID int64, cleanu
 	if delay > 24*time.Hour {
 		delay = 24 * time.Hour
 	}
+	next := time.Now().UTC().Add(delay)
+	lastErr := cleanupErr.Error()
+	// Stop retrying after maxMediaCleanupAttempts (about a month at the 24h
+	// cap) instead of forever. The job stays incomplete, so it still blocks
+	// re-requesting the deleted media, exactly as before.
+	if attempts+1 >= maxMediaCleanupAttempts {
+		next = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		lastErr = fmt.Sprintf("gave up after %d attempts: %s", attempts+1, lastErr)
+	}
 	_, err := db.SQL.ExecContext(ctx, `
 		update media_cleanup_jobs
 		set attempts = attempts + 1, last_error = $2, next_attempt_at = $3
-		where id = $1 and completed_at is null`, jobID, cleanupErr.Error(), time.Now().UTC().Add(delay))
+		where id = $1 and completed_at is null`, jobID, lastErr, next)
 	return err
 }
 

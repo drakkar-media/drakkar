@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,9 +28,12 @@ const maxCandidateFailuresBeforeExclude = 1
 // duration of a search, but scoring runs once per candidate — without this
 // cache the same handful of patterns were being recompiled from scratch on
 // every single candidate. The pattern set is admin-configured and small, so
-// this cache stays bounded in practice.
+// this cache stays small in practice; it is still hard-capped
+// (maxCompiledRegexes) because every edit of a pattern adds a new key that
+// was otherwise kept for the life of the process.
 var (
 	compiledRegexCache       sync.Map // pattern string -> cachedRegex
+	compiledRegexCount       atomic.Int64
 	normalizedTextSeparators = strings.NewReplacer(
 		".", " ", "_", " ", "-", " ",
 		"[", " ", "]", " ",
@@ -49,9 +53,15 @@ func compileRegexCached(pattern string) (*regexp.Regexp, error) {
 		return entry.re, entry.err
 	}
 	re, err := regexp.Compile(pattern)
+	if compiledRegexCount.Add(1) > maxCompiledRegexes {
+		compiledRegexCache.Clear()
+		compiledRegexCount.Store(1)
+	}
 	compiledRegexCache.Store(pattern, cachedRegex{re: re, err: err})
 	return re, err
 }
+
+const maxCompiledRegexes = 1024
 
 // compilePatterns compiles a slice of regex strings, silently skipping invalid ones.
 func compilePatterns(patterns []string) []*regexp.Regexp {

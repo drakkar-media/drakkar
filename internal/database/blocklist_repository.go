@@ -482,3 +482,18 @@ func (db *DB) DeleteBlocklistItemsByReason(ctx context.Context, reason string) (
 	}
 	return int(rows), nil
 }
+
+// PruneExpiredBlocklistItems deletes blocklist rows that expired more than
+// grace ago. Every lookup already ignores expired rows; they were never
+// deleted (DeleteAllBlocklistItems only removes active ones), so the table
+// only ever grew. The grace keeps recently expired rows visible in the
+// blocklist stats.
+func (db *DB) PruneExpiredBlocklistItems(ctx context.Context, grace time.Duration) (int64, error) {
+	res, err := db.SQL.ExecContext(ctx, `
+		delete from blocklist_items
+		where expires_at is not null and expires_at < now() - make_interval(secs => $1)`, grace.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

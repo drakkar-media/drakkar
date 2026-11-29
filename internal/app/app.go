@@ -1186,6 +1186,11 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 		} else if deleted > 0 {
 			logger.Info().Int64("deletedRows", deleted).Msg("monitoring: pruned old grab history")
 		}
+		if deleted, err := db.PruneExpiredBlocklistItems(ctx, 30*24*time.Hour); err != nil {
+			logger.Error().Err(err).Msg("monitoring: expired blocklist prune error")
+		} else if deleted > 0 {
+			logger.Info().Int64("deletedRows", deleted).Msg("monitoring: pruned expired blocklist rows")
+		}
 		// Expired login sessions and API tokens previously had no prune path
 		// at all -- PruneExpiredSessions existed but was never wired into any
 		// scheduled task, and api_tokens had no prune query at all. Found
