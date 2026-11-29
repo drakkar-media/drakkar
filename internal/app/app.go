@@ -472,14 +472,12 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 
 	privacyMgr := privacy.NewManager()
 	defer privacyMgr.Close()
-	if err := privacyMgr.Reload(ctx, privacyManagerConfig(cfg.Privacy)); err != nil {
-		// A syntactically-valid-at-save-time WireGuard config can still fail
-		// to initialize at startup (e.g. transient DNS/network issue) --
-		// don't block the whole app from starting over that; log and leave
-		// the manager on its zero-value Direct default. The next settings
-		// save (or a future retry mechanism) can bring the route up.
-		logger.Error().Err(err).Msg("privacy: failed to initialize configured route at startup; falling back to direct until settings are re-saved")
+	if err := privacyMgr.ReloadFailClosed(ctx, privacyManagerConfig(cfg.Privacy)); err != nil {
+		// Fail closed: protected traffic is refused (never sent direct)
+		// until the route comes up; runPrivacyRetry keeps trying.
+		logger.Error().Err(err).Msg("privacy: configured route failed to start; Usenet and indexer traffic is blocked until it comes up")
 	}
+	go runPrivacyRetry(ctx, privacyMgr, logger)
 
 	db, err := database.Open(cfg.Database)
 	if err != nil {

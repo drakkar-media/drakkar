@@ -201,3 +201,20 @@ func TestManagerTestDoesNotMutateActiveState(t *testing.T) {
 		t.Fatalf("Test must never mutate active state, got mode %s", m.Mode())
 	}
 }
+
+func TestReloadFailClosedBlocksInsteadOfDirect(t *testing.T) {
+	m := NewManager()
+	cfg := Config{Mode: ModeWireGuard} // no config text: cannot be built
+	if err := m.ReloadFailClosed(context.Background(), cfg); err == nil {
+		t.Fatal("expected an error for an unusable WireGuard config")
+	}
+	if !m.Failed() || m.Status().State != "error" {
+		t.Fatalf("status = %+v, want error", m.Status())
+	}
+	if _, err := m.DialContext(context.Background(), "tcp", "127.0.0.1:1"); err == nil {
+		t.Fatal("a failed route must refuse dials, never fall back to direct")
+	}
+	if err := m.ReloadFailClosed(context.Background(), Config{Mode: ModeDirect}); err != nil || m.Failed() {
+		t.Fatalf("switching to direct must recover: %v failed=%v", err, m.Failed())
+	}
+}

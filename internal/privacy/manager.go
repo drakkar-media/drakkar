@@ -193,6 +193,42 @@ func (m *Manager) CurrentConfig() Config {
 	return m.state.Load().cfg
 }
 
+// ReloadFailClosed is Reload for startup and retries: when the configured
+// route cannot be built it installs a blocking state for that config (no
+// dialer, so every protected dial is refused and Status reports "error")
+// instead of leaving the previous route -- at startup the Direct default --
+// active. A WireGuard/SOCKS5 configuration that fails at startup (missing
+// /dev/net/tun or NET_ADMIN, unusable endpoint, ...) used to send all
+// Usenet and indexer traffic over the real IP while settings and the status
+// page suggested it was protected.
+func (m *Manager) ReloadFailClosed(ctx context.Context, cfg Config) error {
+	err := m.Reload(ctx, cfg)
+	if err == nil {
+		return nil
+	}
+	old := m.state.Swap(&managerState{mode: cfg.Mode, cfg: cfg, initErr: err})
+	m.mu.Lock()
+	transports := append([]*http.Transport(nil), m.transports...)
+	drains := append([]func(){}, m.drainFns...)
+	m.mu.Unlock()
+	for _, t := range transports {
+		t.CloseIdleConnections()
+	}
+	for _, drain := range drains {
+		drain()
+	}
+	if old != nil && old.wgTunnel != nil {
+		old.wgTunnel.Close()
+	}
+	return err
+}
+
+// Failed reports whether the configured route is currently unavailable
+// (see ReloadFailClosed).
+func (m *Manager) Failed() bool {
+	return m.state.Load().initErr != nil
+}
+
 // Status returns the read-only runtime view for the settings/status API.
 func (m *Manager) Status() Status {
 	st := m.state.Load()
