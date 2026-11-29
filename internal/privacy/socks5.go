@@ -2,9 +2,12 @@ package privacy
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/proxy"
@@ -95,9 +98,20 @@ func (d *SOCKS5Dialer) DialContext(ctx context.Context, network, address string)
 			return conn, nil
 		}
 		lastErr = err
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !retryableSOCKSError(err) {
 			break
 		}
 	}
 	return nil, lastErr
+}
+
+// retryableSOCKSError: only a reset/EOF mid-handshake (the flaky-backend
+// case above) is retried. Retrying an authentication failure or a refused
+// target doubled failed logins, which some providers rate-limit or lock.
+func retryableSOCKSError(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection reset") || strings.Contains(msg, "unexpected eof") || strings.HasSuffix(msg, ": eof")
 }

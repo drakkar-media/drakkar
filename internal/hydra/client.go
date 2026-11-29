@@ -73,6 +73,7 @@ var (
 // Client is safe for concurrent use.
 type Client struct {
 	cfgMu           sync.RWMutex
+	proxySyncMu     sync.Mutex
 	baseURL         string
 	apiKey          string
 	cacheGeneration uint64
@@ -398,6 +399,12 @@ type ProxyConfig struct {
 // though the intermediate representation briefly holds the mask text for
 // fields this call never intends to change.
 func (c *Client) SyncProxy(ctx context.Context, enabled bool, proxy ProxyConfig) error {
+	// Saves run their sync concurrently; serialize so the newest one wins.
+	c.proxySyncMu.Lock()
+	defer c.proxySyncMu.Unlock()
+	proxy.Host = strings.TrimSpace(proxy.Host)
+	proxy.Username = strings.TrimSpace(proxy.Username)
+	proxy.Password = strings.TrimSpace(proxy.Password)
 	origin, err := c.origin()
 	if err != nil {
 		return err
@@ -459,6 +466,16 @@ func (c *Client) SyncProxy(ctx context.Context, enabled bool, proxy ProxyConfig)
 			return err
 		}
 	} else {
+		// Only undo a proxy Drakkar itself pushed (SOCKS to the configured
+		// host). Clearing unconditionally wiped a proxy the user had set in
+		// NZBHydra2 by hand on every restart, so its indexer searches went
+		// out over the real IP.
+		var currentType, currentHost string
+		_ = json.Unmarshal(main["proxyType"], &currentType)
+		_ = json.Unmarshal(main["proxyHost"], &currentHost)
+		if proxy.Host == "" || !strings.EqualFold(currentType, "SOCKS") || !strings.EqualFold(strings.TrimSpace(currentHost), proxy.Host) {
+			return nil
+		}
 		if err := set("proxyType", "NONE"); err != nil {
 			return err
 		}

@@ -171,7 +171,8 @@ func TestSyncProxyDisablesBackToNoProxy(t *testing.T) {
 
 	client := NewClient(config.ServiceConfig{URL: server.URL + "/api"})
 
-	if err := client.SyncProxy(context.Background(), false, ProxyConfig{}); err != nil {
+	// Drakkar's own SOCKS host is "old-host": the proxy it pushed is cleared.
+	if err := client.SyncProxy(context.Background(), false, ProxyConfig{Host: "old-host"}); err != nil {
 		t.Fatalf("SyncProxy: %v", err)
 	}
 
@@ -210,5 +211,28 @@ func TestSyncProxyReturnsErrorOnRejection(t *testing.T) {
 	err := client.SyncProxy(context.Background(), true, ProxyConfig{Host: "bad"})
 	if err == nil {
 		t.Fatal("expected error when NZBHydra2 rejects the config")
+	}
+}
+
+// A proxy the user configured in NZBHydra2 themselves (not the one Drakkar
+// pushes) must survive Drakkar saves and restarts.
+func TestSyncProxyLeavesUsersOwnProxyAlone(t *testing.T) {
+	server := newFakeInternalAPIServer(t, map[string]any{
+		"main": map[string]any{"proxyType": "SOCKS", "proxyHost": "users-own-proxy"},
+	}, nil)
+	defer server.Close()
+	client := NewClient(config.ServiceConfig{URL: server.URL + "/api"})
+	if err := client.SyncProxy(context.Background(), false, ProxyConfig{Host: "drakkar-socks"}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(server.URL + "/internalapi/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	if got["main"].(map[string]any)["proxyHost"] != "users-own-proxy" {
+		t.Fatalf("user's proxy was changed: %v", got["main"])
 	}
 }
