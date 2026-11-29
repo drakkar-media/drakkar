@@ -21,6 +21,10 @@ func DetectImportedArchives(files []ImportedNZBFile) []ImportedArchive {
 		if !ok {
 			continue
 		}
+		// Case-insensitive, and per kind: a set posted as "Name.part01.rar"
+		// + "name.part02.rar" is one archive, and a .rar and a .7z sharing
+		// a base name are two.
+		groupKey = kind + ":" + strings.ToLower(groupKey)
 		group := groups[groupKey]
 		if group.kind == "" {
 			group.kind = kind
@@ -96,13 +100,8 @@ func detectRARVolume(name string) (string, ImportedArchiveVolume, bool) {
 	if strings.HasSuffix(lower, ".rar") {
 		return strings.TrimSuffix(base, filepath.Ext(base)), ImportedArchiveVolume{Path: base, VolumeIndex: 0}, true
 	}
-	ext := filepath.Ext(lower)
-	if len(ext) == 4 && strings.HasPrefix(ext, ".r") {
-		number, err := strconv.Atoi(ext[2:])
-		if err != nil {
-			return "", ImportedArchiveVolume{}, false
-		}
-		return strings.TrimSuffix(base, filepath.Ext(base)), ImportedArchiveVolume{Path: base, VolumeIndex: number + 1}, true
+	if index, ok := oldStyleRARVolumeIndex(filepath.Ext(lower)); ok {
+		return strings.TrimSuffix(base, filepath.Ext(base)), ImportedArchiveVolume{Path: base, VolumeIndex: index}, true
 	}
 	return "", ImportedArchiveVolume{}, false
 }
@@ -126,4 +125,31 @@ func detect7zVolume(name string) (string, ImportedArchiveVolume, bool) {
 		return "", ImportedArchiveVolume{}, false
 	}
 	return base[:idx], ImportedArchiveVolume{Path: base, VolumeIndex: number - 1}, true
+}
+
+// oldStyleRARVolumeIndex maps an old-style continuation extension to its
+// volume index: .r00-.r99 are volumes 1-100, then WinRAR rolls the letter
+// over (.s00-.s99 = 101-200, ... up to .z99), and some posters instead keep
+// counting with three digits (.r100 = 101). Sets past .r99 used to be
+// rejected as having a gap.
+func oldStyleRARVolumeIndex(ext string) (int, bool) {
+	if len(ext) < 4 || ext[0] != '.' {
+		return 0, false
+	}
+	letter, digits := ext[1], ext[2:]
+	if letter < 'r' || letter > 'z' {
+		return 0, false
+	}
+	number, err := strconv.Atoi(digits)
+	if err != nil || number < 0 {
+		return 0, false
+	}
+	switch {
+	case len(digits) == 2:
+		return int(letter-'r')*100 + number + 1, true
+	case letter == 'r' && len(digits) == 3:
+		return number + 1, true
+	default:
+		return 0, false
+	}
 }
