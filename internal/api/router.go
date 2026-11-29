@@ -420,6 +420,9 @@ func (b *EventBroker) Publish(event map[string]any) {
 // so metrics collection remains entirely optional.
 //
 // The returned chi.Router is safe to mount directly as an http.Handler.
+// updateChecker is shared by every router instance (one cache per process).
+var updateChecker = &version.UpdateChecker{}
+
 func Router(status StatusService, queue QueueService, workflowSvc WorkflowService, publication PublicationService, maintenance MaintenanceService, cacheSvc CacheService, subtitleSvc SubtitleService, blocklistSvc BlocklistService, probeSvc IntegrationProbeService, catalogSvc CatalogService, broker *EventBroker, healthRepo HealthRepository, streamsProvider StreamsProvider, profilesRepo ProfilesRepository, taskSchedules TaskScheduleProvider, policySvc PolicyService, plexClient *plex.Client, jellyfinClient *jellyfin.Client, settingsSvc SettingsService, privacyMgr *privacy.Manager, indexerLister IndexerLister, userRepo UserRepository, speedTestSvc SpeedTestService, metricsProvider ...MetricsProvider) chi.Router {
 	r := chi.NewRouter()
 	requestSecurity := auth.RequestSecurityConfig{}
@@ -537,6 +540,10 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			w.Header().Set("Retry-After", "15")
 		}
 		respondJSON(w, code, map[string]any{"service": "drakkar", "healthy": st.Healthy, "components": st.Components})
+	})
+	// Whether a newer release is published (cached 6h, notification only).
+	r.Get("/api/system/update", func(w http.ResponseWriter, r *http.Request) {
+		respondJSON(w, http.StatusOK, updateChecker.Check(r.Context()))
 	})
 	r.Get("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, status.Status())

@@ -41,6 +41,7 @@
   let highlightedIndex = -1;
   let currentUser: User | null = null;
   let appVersion = '';
+  let update: { latest?: string; url?: string; updateAvailable: boolean } | null = null;
   let notifOpen = false;
 
   /** Formats a toast's timestamp as a short relative time (e.g. "3m ago"). */
@@ -168,6 +169,7 @@
   onMount(() => {
     void loadMe();
     void api.status().then((s) => (appVersion = s.version)).catch(() => {});
+    void api.updateCheck().then((u) => (update = u)).catch(() => {});
   });
   onDestroy(() => window.clearTimeout(debounceTimer));
 </script>
@@ -204,7 +206,12 @@
     </Sidebar.Content>
     <Sidebar.Footer>
       {#if appVersion}
-        <div class="px-2 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">Drakkar v{appVersion}</div>
+        <div class="px-2 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+          Drakkar v{appVersion}
+          {#if update?.updateAvailable}
+            <a class="ml-1 font-semibold text-primary hover:underline" href={update.url} target="_blank" rel="noopener" title="A newer release is available">· v{update.latest} available</a>
+          {/if}
+        </div>
       {/if}
       <Sidebar.Menu>
         <Sidebar.MenuItem>
