@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   import MetricCard from '#lib/components/MetricCard.svelte';
   /**
    * Displays the scheduled-task control plane: automated background jobs
@@ -107,7 +108,7 @@
       toastSuccess(`${task.label}: ${detail}`);
       await loadSchedules();
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = errorMessage(err);
       results = { ...results, [task.id]: { ok: false, detail, ranAt } };
       toastError(`${task.label} failed: ${detail}`);
     } finally {

@@ -40,3 +40,8 @@ export function dateTime(value?: string): string {
 export function sentence(value?: string): string {
   return value && value.trim() ? value : 'none';
 }
+
+/** Readable message for a caught value (Error or anything thrown). */
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

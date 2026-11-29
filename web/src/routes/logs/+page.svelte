@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Displays recent backend log lines with level/text filtering and download.
    *
@@ -64,7 +65,7 @@
         }
       });
     } catch (e) {
-      loadError = e instanceof Error ? e.message : String(e);
+      loadError = errorMessage(e);
     } finally {
       loading = false;
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   /**
    * Displays the monitored media library as a filterable, paginated poster grid.
@@ -49,7 +50,7 @@
     try {
       status = await api.status();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     }
   }
 
@@ -59,7 +60,7 @@
       libraryPage = await api.library({ page: currentPage, pageSize, q: query.trim(), kind, state: stateFilter });
       items = libraryPage.items;
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }

@@ -24,7 +24,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { api } from '#lib/api.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
-  import { bytes as fmtBytes } from '#lib/format.js';
+  import { bytes as fmtBytes, errorMessage } from '#lib/format.js';
   import { copyToClipboard } from '#lib/clipboard.js';
 
   type VFSEntry = { name: string; path: string; isDir: boolean; size: number };
@@ -57,7 +57,7 @@
       metrics = nextMetrics;
       streams = nextStreams.sessions ?? [];
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }
@@ -91,7 +91,7 @@
       await copyToClipboard(full);
       toastSuccess('Path copied');
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     }
   }
 
@@ -101,7 +101,7 @@
       toastSuccess('Stream stopped');
       void browse(currentPath);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     }
   }
 

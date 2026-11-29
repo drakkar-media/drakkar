@@ -34,7 +34,7 @@
   import { api, subscribeEvents } from '#lib/api.js';
   import { idFromSlug } from '#lib/detailsHref.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
-  import { bytes as fmtBytes } from '#lib/format.js';
+  import { bytes as fmtBytes, errorMessage } from '#lib/format.js';
   import { runAction, confirmed } from '#lib/actions.js';
   import { onMount } from 'svelte';
   import type { CurrentFile, DiscoverDetails, LibraryDetail, LibraryItem, ManualSearchItem, QualityProfile, QueueItem, ReleaseItem } from '#lib/types.js';
@@ -249,7 +249,7 @@
       }
     } catch (error) {
       if (token !== loadToken) return;
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       detail = null;
       libraryMatch = null;
       localDetail = null;
@@ -345,7 +345,7 @@
       const result = await api.releases(pickerLibraryItemID);
       releaseCandidates = (result.items ?? []).sort((a, b) => b.score - a.score);
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       pickerSearching = false;
     }
@@ -400,7 +400,7 @@
         pickerSearchTimeout = null;
       }
       pickerSearching = false;
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     }
   }
 
@@ -424,7 +424,7 @@
       await loadDetail();
       toastSuccess('Release selected');
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       // A concurrent background search can replace candidate rows (new IDs)
       // between when this list was fetched and when the click landed. If
       // that happens, retry once against the fresh list by matching title —
@@ -458,7 +458,7 @@
       manualResults = sortManualResults(result.items ?? []);
       manualProfileName = result.profileName ?? '';
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       manualSearching = false;
     }
@@ -590,7 +590,7 @@
       const result = await api.currentFile(libraryItemId);
       episodeInfoData = result.currentFile;
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       episodeInfoLoading = false;
     }
@@ -612,7 +612,7 @@
       activeProfileId = nextProfileId;
       toastSuccess(activeProfileId ? 'quality profile updated' : 'quality profile override cleared');
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       await loadDetail();
     } finally {
       setBusy('quality-profile', false);
@@ -899,7 +899,7 @@
                     try {
                       await api.setTVShowMonitoring(localDetail.tvShowId, mode);
                       localDetail = { ...localDetail, monitoringMode: mode };
-                    } catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+                    } catch (err) { toastError(errorMessage(err)); }
                   }}
                 >
                   <Select.Trigger id="monitoring-select" class="flex-1 min-w-0">

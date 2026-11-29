@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Displays the download queue (active pipeline jobs) and history (completed
    * + failed) in tabs, with per-item and bulk retry/blocklist/replace actions,
@@ -176,7 +177,7 @@
       retainFailedSelections(fresh);
       items = fresh;
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }
@@ -506,11 +507,7 @@
     {:else}
       <div class="mb-3.5 flex items-center justify-between gap-3 text-sm text-muted-foreground max-sm:flex-col max-sm:items-start">
         <div>Showing {queueRangeStart}-{queueRangeEnd} of {queueItems.length}</div>
-        <div class="inline-flex items-center gap-2">
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (queuePage = Math.max(1, queuePage - 1))} disabled={queuePage === 1}>Prev</button>
-          <span>{queuePage}/{queueTotalPages}</span>
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (queuePage = Math.min(queueTotalPages, queuePage + 1))} disabled={queuePage === queueTotalPages}>Next</button>
-        </div>
+        <Pagination page={queuePage} totalPages={queueTotalPages} showFirstLast={false} on:change={(e) => (queuePage = e.detail)} />
       </div>
       <div class="grid gap-2.5">
         {#each pagedQueueItems as item (item.queueItemId)}
@@ -560,11 +557,7 @@
     {:else}
       <div class="mb-3.5 flex items-center justify-between gap-3 text-sm text-muted-foreground max-sm:flex-col max-sm:items-start">
         <div>Showing {backedOffRangeStart}-{backedOffRangeEnd} of {backedOffItems.length}</div>
-        <div class="inline-flex items-center gap-2">
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (backedOffPage = Math.max(1, backedOffPage - 1))} disabled={backedOffPage === 1}>Prev</button>
-          <span>{backedOffPage}/{backedOffTotalPages}</span>
-          <button type="button" class="min-h-8 rounded-[8px] border border-border bg-transparent px-2.5 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45" on:click={() => (backedOffPage = Math.min(backedOffTotalPages, backedOffPage + 1))} disabled={backedOffPage === backedOffTotalPages}>Next</button>
-        </div>
+        <Pagination page={backedOffPage} totalPages={backedOffTotalPages} showFirstLast={false} on:change={(e) => (backedOffPage = e.detail)} />
       </div>
       <div class="grid gap-2.5">
         {#each pagedBackedOffItems as item (item.queueItemId)}

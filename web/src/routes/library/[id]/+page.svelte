@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Redirects a legacy per-library-item URL to the merged media detail page.
    *
@@ -14,11 +15,11 @@
   import { toastError } from '#lib/toast.js';
 
   let loading = true;
-  let errorMessage = '';
+  let loadErrorText = '';
 
   async function redirectToMergedDetail() {
     loading = true;
-    errorMessage = '';
+    loadErrorText = '';
     try {
       const libraryItemID = Number(page.params.id);
       const detail = await api.libraryDetail(libraryItemID);
@@ -31,8 +32,8 @@
       });
       await goto(href, { replace: true });
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : String(error);
-      toastError(errorMessage);
+      loadErrorText = errorMessage(error);
+      toastError(loadErrorText);
     } finally {
       loading = false;
     }
@@ -47,6 +48,6 @@
 
 {#if loading}
   <div class="empty-state">Opening merged details…</div>
-{:else if errorMessage}
-  <div class="empty-state">{errorMessage}</div>
+{:else if loadErrorText}
+  <div class="empty-state">{loadErrorText}</div>
 {/if}

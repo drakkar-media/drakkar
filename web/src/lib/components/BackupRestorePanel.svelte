@@ -15,7 +15,7 @@
   import Panel from '#lib/components/Panel.svelte';
   import StatusPill from '#lib/components/StatusPill.svelte';
   import { api } from '#lib/api.js';
-  import { bytes, dateTime } from '#lib/format.js';
+  import { bytes, dateTime, errorMessage } from '#lib/format.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import type { BackupInfo, BackupOperationStatus, RestoreStatus } from '#lib/types.js';
 
@@ -41,7 +41,7 @@
       restoring = operation.state === 'validating_restore' ? (operation.backupName ?? '') : restoring;
       scheduleOperationPoll();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       loading = false;
     }
@@ -54,7 +54,7 @@
       toastSuccess('Backup started');
       scheduleOperationPoll();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       creating = false;
     }
   }
@@ -86,7 +86,7 @@
       }
       scheduleOperationPoll();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       scheduleOperationPoll();
     }
   }
@@ -160,7 +160,7 @@
       toastSuccess(`Backup imported: ${backup.name}`);
       await reloadAfterUpload();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       uploading = false;
     }
   }
@@ -177,7 +177,7 @@
       toastSuccess('Backup deleted');
       await load();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       deleting = '';
     }
@@ -196,7 +196,7 @@
       toastSuccess('Restore validation started');
       scheduleOperationPoll();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       restoring = '';
     }
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Displays operator account management (create/delete users, reset
    * passwords) and personal API token management.
@@ -51,7 +52,7 @@
       await copyToClipboard(text);
       toastSuccess(`${what} copied`);
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     }
   }
 
@@ -73,7 +74,7 @@
       me = nextMe;
       tokens = nextTokens;
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       loading = false;
     }

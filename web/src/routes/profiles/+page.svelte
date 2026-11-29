@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Manages quality profiles used to rank and filter release candidates.
    *
@@ -65,7 +66,7 @@
       const r = await api.listProfiles();
       profiles = r.profiles ?? [];
       if (!selected && profiles.length) selected = { ...profiles[0] };
-    } catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { toastError(errorMessage(err)); }
     finally { loading = false; }
   }
 

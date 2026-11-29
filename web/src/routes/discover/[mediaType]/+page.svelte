@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Alert from '#lib/components/Alert.svelte';
   /**
@@ -56,7 +57,7 @@
       currentPage = result.page;
       totalPages = result.totalPages;
     } catch (error) {
-      loadError = error instanceof Error ? error.message : String(error);
+      loadError = errorMessage(error);
       items = [];
       currentPage = 1;
       totalPages = 1;
@@ -83,7 +84,7 @@
       currentPage = result.page;
       totalPages = result.totalPages;
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
     } finally {
       loadingMore = false;
     }

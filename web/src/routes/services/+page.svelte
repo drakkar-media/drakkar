@@ -28,7 +28,7 @@
   import { api, subscribeEvents } from '#lib/api.js';
   import { toastError } from '#lib/toast.js';
   import { runAction } from '#lib/actions.js';
-  import { bytes as fmtBytes } from '#lib/format.js';
+  import { bytes as fmtBytes, errorMessage } from '#lib/format.js';
   import { debounce } from '#lib/debounce.js';
   import type { IntegrationProbeReport, Status } from '#lib/types.js';
 
@@ -54,7 +54,7 @@
       status = nextStatus;
       metrics = nextMetrics;
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }

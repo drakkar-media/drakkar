@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Self-contained subtitle manager for one library item (a movie, a show,
    * or a single episode — all are library items with their own id). Fetches
@@ -54,7 +55,7 @@
       files = filesResult.items ?? [];
       candidates = candidatesResult.items ?? [];
     } catch (error) {
-      toastError(error instanceof Error ? error.message : String(error));
+      toastError(errorMessage(error));
       files = [];
       candidates = [];
     } finally {

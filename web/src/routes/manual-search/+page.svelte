@@ -19,7 +19,7 @@
   import { api } from '#lib/api.js';
   import { sortManualResults, type ManualSearchItem, type QualityProfile } from '#lib/types.js';
   import { toastError } from '#lib/toast.js';
-  import { bytes } from '#lib/format.js';
+  import { bytes, errorMessage } from '#lib/format.js';
 
   const PROFILE_KEY = 'drakkar.manualSearch.profileId';
 
@@ -46,7 +46,7 @@
       const url = new URL(window.location.href);
       url.searchParams.set('q', lastQuery);
       history.replaceState(history.state, '', url);
-    } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { toastError(errorMessage(e)); }
     finally { loading = false; }
   }
 

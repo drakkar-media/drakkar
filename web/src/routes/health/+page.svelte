@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   import MetricCard from '#lib/components/MetricCard.svelte';
   /**
    * Displays symlink health, library consistency, and NZB article availability.
@@ -80,7 +81,7 @@
       consistency = nextConsistency.items ?? [];
       api.nzbStorage().then((s) => (nzbStorage = s)).catch(() => (nzbStorage = null));
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }
@@ -90,7 +91,7 @@
     try {
       entriesPage = await api.healthEntries({ filter, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     }
   }
 
@@ -117,7 +118,7 @@
       await api.runHealthCheck();
       toastSuccess('Health check started in background');
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
       checking = false;
     }
   }
@@ -128,7 +129,7 @@
       await api.republishPendingLibrary();
       toastSuccess('Republish Pending started in background');
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
       republishing = false;
     }
   }
@@ -140,7 +141,7 @@
       await api.resetOrphanedAvailableItems();
       toastSuccess('Reset Orphaned Available Items started in background');
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
       resettingOrphaned = false;
     }
   }

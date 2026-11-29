@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Displays a paginated, filterable library of movies/episodes with their
    * subtitle coverage, letting operators search or delete subtitles per-item
@@ -60,7 +61,7 @@
       totalPages = result.totalPages;
       selected = new Set(Array.from(selected).filter((id) => items.some((item) => item.libraryItemId === id)));
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     } finally {
       loading = false;
     }

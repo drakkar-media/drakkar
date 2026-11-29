@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   /**
    * Displays a monthly calendar of library movies and episodes by release/air date.
    *
@@ -192,7 +193,7 @@
     try {
       entries = await fetchMonth(key);
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastError(errorMessage(e));
     } finally {
       loading = false;
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/format.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Alert from '#lib/components/Alert.svelte';
   /**
@@ -62,7 +63,7 @@
       result = data;
     } catch (error) {
       if (token !== searchToken) return;
-      loadError = error instanceof Error ? error.message : String(error);
+      loadError = errorMessage(error);
       result = { movies: [], tv: [] };
     } finally {
       if (token === searchToken) loading = false;

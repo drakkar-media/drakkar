@@ -22,7 +22,7 @@
   import { api, subscribeEvents } from '#lib/api.js';
   import { detailsHref } from '#lib/detailsHref.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
-  import { bytes as fmt } from '#lib/format.js';
+  import { bytes as fmt, errorMessage } from '#lib/format.js';
   import { debounce } from '#lib/debounce.js';
   import type { DashboardHome, LibraryItem, PrivacyStatus, Status } from '#lib/types.js';
 
@@ -43,7 +43,7 @@
       home = dashboard;
       status = appStatus;
     }
-    catch (err) { toastError(err instanceof Error ? err.message : String(err)); }
+    catch (err) { toastError(errorMessage(err)); }
     finally { loading = false; }
     try {
       privacyStatus = await api.getPrivacyStatus();
@@ -60,7 +60,7 @@
       toastSuccess(result.queued ? 'Requested — finishing up in background' : `Requested — ${result.created} item(s) added`);
       void loadAll();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : String(err));
+      toastError(errorMessage(err));
     }
   }
 

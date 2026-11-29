@@ -1,3 +1,4 @@
+import { errorMessage } from './format.js';
 import { toastError, toastSuccess } from './toast';
 
 /**
@@ -32,7 +33,7 @@ export async function runAction<T>(
     if (opts.afterSuccess) await opts.afterSuccess(result);
     return result;
   } catch (err) {
-    toastError(err instanceof Error ? err.message : String(err));
+    toastError(errorMessage(err));
     return undefined;
   } finally {
     opts.setWorking(false);
