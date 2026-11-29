@@ -335,7 +335,14 @@ func (p *PooledSource) BodyPriority(ctx context.Context, messageID string, prior
 	}
 	body, err := session.Body(ctx, messageID)
 	if err != nil {
-		p.discard(session)
+		// A 430/423 is answered on a connection that is still in sync;
+		// discarding it cost a fresh TCP+TLS+AUTHINFO handshake for every
+		// missing article during playback, calibration and health checks.
+		if errors.Is(err, ErrArticleMissing) && ctx.Err() == nil {
+			p.release(session)
+		} else {
+			p.discard(session)
+		}
 		return nil, err
 	}
 	p.release(session)

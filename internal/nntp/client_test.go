@@ -3,6 +3,7 @@ package nntp
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -203,5 +204,21 @@ func TestNormalizeMessageID(t *testing.T) {
 		if got := normalizeMessageID(input); got != want {
 			t.Fatalf("normalizeMessageID(%q) = %q want %q", input, got, want)
 		}
+	}
+}
+
+func TestClientSessionBodyMaps430ToErrArticleMissing(t *testing.T) {
+	session := fakeSessionConn(t, func(cmd string) string {
+		if strings.HasPrefix(cmd, "BODY") {
+			return "430 No Such Article\r\n"
+		}
+		return ""
+	})
+	_, err := session.Body(context.Background(), "<gone@x>")
+	if !errors.Is(err, ErrArticleMissing) {
+		t.Fatalf("expected ErrArticleMissing, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "status 430") {
+		t.Fatalf("message must keep 'status 430' for string classifiers: %q", err)
 	}
 }

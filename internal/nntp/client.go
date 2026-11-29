@@ -39,6 +39,11 @@ type ArticleClient struct {
 	provider config.UsenetProvider
 	timeout  time.Duration
 	dialer   ContextDialer
+	// tlsSessions lets reconnects resume a TLS session instead of a full
+	// handshake: the pool's idle sweep closes all but a couple of warm
+	// connections, so every resume after a pause re-dials the read-ahead
+	// fan-out.
+	tlsSessions tls.ClientSessionCache
 }
 
 // NewArticleClient builds a client for provider. dialer selects the route
@@ -50,6 +55,7 @@ func NewArticleClient(provider config.UsenetProvider, dialer ContextDialer) *Art
 		timeout:  30 * time.Second,
 		dialer:   dialer,
 	}
+	c.tlsSessions = tls.NewLRUClientSessionCache(max(provider.MaxConnections, 8))
 	if c.dialer == nil {
 		c.dialer = netDialer{timeout: c.timeout}
 	}
@@ -196,6 +202,13 @@ func (s *clientSession) Body(ctx context.Context, messageID string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
+	if code == 430 || code == 423 {
+		// No such article: a definitive per-article answer on a connection
+		// that is still in sync, so it wraps ErrArticleMissing and the pool
+		// keeps the session (see PooledSource.BodyPriority). The message
+		// keeps "status 430" for the string classifiers that still match it.
+		return nil, fmt.Errorf("unexpected BODY status %d: %w", code, ErrArticleMissing)
+	}
 	if code != 222 {
 		return nil, fmt.Errorf("unexpected BODY status %d", code)
 	}
@@ -280,8 +293,9 @@ func (c *ArticleClient) dial(ctx context.Context) (net.Conn, error) {
 			return nil, err
 		}
 		tlsConn := tls.Client(conn, &tls.Config{
-			ServerName: c.provider.Host,
-			MinVersion: tls.VersionTLS12,
+			ServerName:         c.provider.Host,
+			MinVersion:         tls.VersionTLS12,
+			ClientSessionCache: c.tlsSessions,
 		})
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			conn.Close()

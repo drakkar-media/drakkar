@@ -3,6 +3,7 @@ package nntp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -274,5 +275,34 @@ func TestPooledSourceKeepWarmRespectsMaxOpen(t *testing.T) {
 
 	if created.Load() > 1 {
 		t.Fatalf("expected keepWarmLoop to clamp to maxOpen=1, got %d sessions created", created.Load())
+	}
+}
+
+type missingBodySession struct{ closed *atomic.Int32 }
+
+func (s *missingBodySession) Body(ctx context.Context, messageID string) ([]byte, error) {
+	return nil, fmt.Errorf("unexpected BODY status 430: %w", ErrArticleMissing)
+}
+func (s *missingBodySession) Stat(ctx context.Context, messageID string) error { return nil }
+func (s *missingBodySession) Close() error                                     { s.closed.Add(1); return nil }
+
+// A 430 on BODY is a definitive answer on a healthy connection: the pool
+// must keep the session instead of paying a new TCP+TLS+AUTHINFO handshake
+// for every missing article.
+func TestPooledSourceKeepsSessionOnMissingBody(t *testing.T) {
+	var created, closed atomic.Int32
+	source := NewPooledSource(context.Background(), func(ctx context.Context) (BodySession, error) {
+		created.Add(1)
+		return &missingBodySession{closed: &closed}, nil
+	}, 2)
+	waitForOpenSessions(t, source, 2)
+	warmed := created.Load()
+	for i := 0; i < 5; i++ {
+		if _, err := source.Body(context.Background(), "<gone>"); !errors.Is(err, ErrArticleMissing) {
+			t.Fatalf("expected ErrArticleMissing, got %v", err)
+		}
+	}
+	if created.Load() != warmed || closed.Load() != 0 {
+		t.Fatalf("missing-article BODY must not discard sessions: created=%d (warmed %d) closed=%d", created.Load(), warmed, closed.Load())
 	}
 }
