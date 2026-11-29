@@ -1,12 +1,12 @@
 package database
 
 import (
-	"github.com/drakkar-media/drakkar/internal/nzbstore"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
 	"sort"
 	"strings"
 	"time"
