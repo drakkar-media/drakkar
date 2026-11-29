@@ -123,8 +123,13 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 	if s == nil || s.source == nil {
 		return nil, yenc.PartInfo{}, errors.New("disk cached source unavailable")
 	}
-	if body, ok, err := s.cache.Get(messageID); err == nil && ok {
+	if data, ok, err := s.cache.Get(messageID); err == nil && ok {
 		metrics.M.CacheHits.Add(1)
+		body, info, framed := unframeCachedBody(data)
+		if framed {
+			s.storePartInfo(messageID, info)
+			return body, info, nil
+		}
 		if info, ok := s.lookupPartInfo(messageID); ok {
 			return body, info, nil
 		}
@@ -134,8 +139,12 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 	}
 	metrics.M.CacheMisses.Add(1)
 	value, err := s.singleflight.Do(ctx, messageID, func(ctx context.Context) ([]byte, error) {
-		if body, ok, err := s.cache.Get(messageID); err == nil && ok {
+		if data, ok, err := s.cache.Get(messageID); err == nil && ok {
 			metrics.M.CacheHits.Add(1)
+			body, info, framed := unframeCachedBody(data)
+			if framed {
+				s.storePartInfo(messageID, info)
+			}
 			return body, nil
 		} else if err != nil {
 			return nil, err
@@ -156,7 +165,10 @@ func (s *DiskCachedDecodedSource) DecodedBodyInfoPriority(ctx context.Context, m
 		if err != nil {
 			return nil, err
 		}
-		_ = s.cache.Put(messageID, decoded) // no-op when disk cache root is empty
+		// The PartInfo travels with the body on disk, so a hit after a
+		// restart no longer re-downloads the whole article just to re-parse
+		// its yEnc header (the in-memory companion cache is lost on restart).
+		_ = s.cache.PutParts(messageID, cachedBodyFrame(info), decoded)
 		s.storePartInfo(messageID, info)
 		return decoded, nil
 	})
@@ -299,4 +311,31 @@ func sharedFileCacheFor(root string) *cache.FileCache {
 		return v.(*cache.FileCache)
 	}
 	return nil
+}
+
+// cachedBodyMagic prefixes disk-cache files that carry their yEnc PartInfo.
+// Files written before this format have no prefix and are still read as a
+// bare decoded body (a random body starting with these 8 bytes is a 2^-64
+// coincidence).
+var cachedBodyMagic = [8]byte{'D', 'K', 'P', 'I', 0x00, 0x01, 0xfe, 0xff}
+
+const cachedBodyHeaderLen = len(cachedBodyMagic) + encodedPartInfoLen
+
+func cachedBodyFrame(info yenc.PartInfo) []byte {
+	buf := make([]byte, 0, cachedBodyHeaderLen)
+	buf = append(buf, cachedBodyMagic[:]...)
+	return append(buf, encodePartInfo(info)...)
+}
+
+// unframeCachedBody splits a disk-cache file into body and PartInfo; framed
+// is false for legacy files, which are returned unchanged.
+func unframeCachedBody(data []byte) (body []byte, info yenc.PartInfo, framed bool) {
+	if len(data) < cachedBodyHeaderLen || [8]byte(data[:8]) != cachedBodyMagic {
+		return data, yenc.PartInfo{}, false
+	}
+	info, ok := decodePartInfo(data[8:cachedBodyHeaderLen])
+	if !ok {
+		return data, yenc.PartInfo{}, false
+	}
+	return data[cachedBodyHeaderLen:], info, true
 }

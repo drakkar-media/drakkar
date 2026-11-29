@@ -147,6 +147,12 @@ func (c *FileCache) Get(key string) ([]byte, bool, error) {
 // sequence (so a concurrent Get never observes a partially written file),
 // updates the in-memory size index, and triggers Trim to enforce maxBytes.
 func (c *FileCache) Put(key string, value []byte) error {
+	return c.PutParts(key, value)
+}
+
+// PutParts is Put for a value made of several byte slices written back to
+// back, so callers can prepend a small header without copying the body.
+func (c *FileCache) PutParts(key string, parts ...[]byte) error {
 	if err := c.ensureSeeded(); err != nil {
 		return err
 	}
@@ -155,14 +161,15 @@ func (c *FileCache) Put(key string, value []byte) error {
 	}
 	path := c.pathFor(key)
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, value, 0o644); err != nil {
+	size, err := writeParts(tmp, parts)
+	if err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	size := int64(len(value))
 	c.mu.Lock()
 	if el, ok := c.byPath[path]; ok {
 		entry := el.Value.(*fileCacheEntry)
@@ -276,4 +283,21 @@ func (c *FileCache) Prune() (PruneResult, error) {
 func (c *FileCache) pathFor(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(c.root, hex.EncodeToString(sum[:])+".bin")
+}
+
+func writeParts(path string, parts [][]byte) (int64, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	var size int64
+	for _, p := range parts {
+		n, err := f.Write(p)
+		size += int64(n)
+		if err != nil {
+			_ = f.Close()
+			return size, err
+		}
+	}
+	return size, f.Close()
 }

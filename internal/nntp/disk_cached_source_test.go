@@ -288,3 +288,37 @@ func encode(src []byte) string {
 	}
 	return string(out)
 }
+
+// After a restart the in-memory PartInfo companion is gone; a disk-cache hit
+// must recover it from the file itself instead of re-downloading the article.
+func TestDiskCachedDecodedSourcePartInfoSurvivesRestart(t *testing.T) {
+	root := t.TempDir()
+	src := &countingBodySource{body: []byte("=ybegin part=2 line=128 size=10 name=test\r\n=ypart begin=6 end=10\r\n" + encode([]byte("hello")) + "\r\n=yend size=5\r\n")}
+	first := NewDiskCachedDecodedSource(src, root, 1<<20)
+	_, info, err := first.DecodedBodyInfo(context.Background(), "<msg1>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.calls.Load() != 1 {
+		t.Fatalf("expected one fetch to populate the cache, got %d", src.calls.Load())
+	}
+
+	restarted := NewDiskCachedDecodedSource(src, root, 1<<20) // fresh in-memory state, same disk
+	body, info2, err := restarted.DecodedBodyInfo(context.Background(), "<msg1>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "hello" || info2 != info {
+		t.Fatalf("restart hit returned body=%q info=%+v, want hello %+v", body, info2, info)
+	}
+	if src.calls.Load() != 1 {
+		t.Fatalf("restart hit must not refetch the article, got %d fetches", src.calls.Load())
+	}
+}
+
+func TestUnframeCachedBodyLegacyFile(t *testing.T) {
+	body, _, framed := unframeCachedBody([]byte("plain body"))
+	if framed || string(body) != "plain body" {
+		t.Fatalf("legacy file must be returned unchanged, got framed=%v body=%q", framed, body)
+	}
+}
