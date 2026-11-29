@@ -55,6 +55,8 @@
   let consistency: ConsistencyIssue[] = [];
   let loading = true;
   let checking = false;
+  // Thousands of rows rendered at once made the page ~40,000px tall.
+  let showAllConsistency = false;
   let republishing = false;
   let resettingOrphaned = false;
 
@@ -193,11 +195,11 @@
 <svelte:head><title>Health — Drakkar</title></svelte:head>
 
 <PageHeader title="Health" subtitle="Symlink health, library consistency, and NZB article availability.">
-  <Button kind="secondary" on:click={load} disabled={loading || checking}>
+  <Button kind="secondary" on:click={load} disabled={loading}>
     <RefreshCw size={14} />
     Refresh
   </Button>
-  <Button kind="primary" on:click={runCheck} disabled={loading || checking}>
+  <Button kind="primary" on:click={runCheck} disabled={checking}>
     <ShieldCheck size={14} />
     {checking ? 'Running…' : 'Run Health Check'}
   </Button>
@@ -252,7 +254,7 @@
       <div class="mb-2 flex items-center gap-2 font-bold" style="color: hsl(var(--status-warning))"><HeartPulse size={16} /> Attention</div>
       <ul class="m-0 list-disc pl-4.5 text-foreground">
         <li>{summary.neverChecked} item(s) have never been health-checked.</li>
-        <li>Run a check now for immediate verification, or wait for the hourly background task.</li>
+        <li>Run a check now for immediate verification, or wait for the next scheduled background check.</li>
       </ul>
     </div>
   {/if}
@@ -293,11 +295,11 @@
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each consistency as issue}
+          {#each showAllConsistency ? consistency : consistency.slice(0, 25) as issue (issue.libraryItemId)}
             <Table.Row>
               <Table.Cell class="whitespace-normal align-top">
-                <div class="font-semibold">{issue.title}</div>
-                <div class="mt-2 text-sm text-muted-foreground">ID {issue.libraryItemId}</div>
+                <a class="font-semibold hover:underline" href={`/library/${issue.libraryItemId}`}>{issue.title}</a>
+                <div class="mt-0.5 text-xs text-muted-foreground">ID {issue.libraryItemId}</div>
               </Table.Cell>
               <Table.Cell class="align-top"><StatusPill tone="neutral">{issue.mediaType}</StatusPill></Table.Cell>
               <Table.Cell class="align-top"><StatusPill tone={issue.queueState === 'available' ? 'ok' : 'warn'}>{issue.queueState || 'unknown'}</StatusPill></Table.Cell>
@@ -305,6 +307,13 @@
           {/each}
         </Table.Body>
       </Table.Root>
+      {#if consistency.length > 25}
+        <div class="mt-3 flex justify-center">
+          <Button kind="secondary" on:click={() => (showAllConsistency = !showAllConsistency)}>
+            {showAllConsistency ? 'Show first 25' : `Show all ${consistency.length}`}
+          </Button>
+        </div>
+      {/if}
     </Panel>
   {/if}
 

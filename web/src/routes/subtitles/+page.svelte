@@ -178,7 +178,7 @@
   {#if items.length === 0 && !loading}
     <div class="text-sm text-muted-foreground">No items match these filters.</div>
   {:else}
-    <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-white/[0.03] px-3.5 py-3">
+    <div class="mb-3.5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/40 px-3.5 py-3">
       <label class="flex items-center gap-2.5 text-sm text-muted-foreground">
         <input
           type="checkbox"
@@ -188,7 +188,7 @@
         />
         <span>Select visible ({items.length})</span>
       </label>
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <StatusPill tone="neutral">{selectedCount} selected</StatusPill>
         <Button kind="secondary" on:click={() => bulkAction('search')} disabled={isBusy('bulk-search') || selectedCount === 0}>
           <SearchCheck size={14} />

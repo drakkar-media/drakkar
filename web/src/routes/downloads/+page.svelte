@@ -418,7 +418,7 @@
   </div>
 </section>
 
-<form class="mb-4 flex items-center gap-2.5" on:submit|preventDefault={async () => {
+<form class="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center" on:submit|preventDefault={async () => {
   const url = nzbUrl.trim();
   if (!url) return;
   await runAction(() => api.addNzbUrl(url, nzbPassword), {
@@ -431,17 +431,20 @@
     }
   });
 }}>
-  <div class="flex h-10 flex-1 items-center gap-2.5 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
-    <Link size={14} />
-    <input bind:value={nzbUrl} type="url" placeholder="Paste NZB URL to import…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" disabled={addingUrl} />
+  <div class="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-border bg-muted/40 px-3.5 text-muted-foreground">
+    <Link size={14} aria-hidden="true" />
+    <input bind:value={nzbUrl} type="url" name="nzbUrl" aria-label="NZB URL" placeholder="Paste NZB URL to import…" class="!h-auto flex-1 !border-0 !bg-transparent p-0 text-sm text-foreground" disabled={addingUrl} />
   </div>
   <input
     bind:value={nzbPassword}
     type="text"
     autocomplete="off"
-    placeholder="Archive password (optional)"
+    name="archivePassword"
+    aria-label="Archive password (optional)"
+    spellcheck="false"
+    placeholder="Archive password (optional)…"
     title="Used for the next NZB file or URL you add. Passwords in the NZB itself or as {'{{password}}'} in its name are detected automatically."
-    class="!h-10 w-56 rounded-xl border border-border bg-muted/40 px-3.5 text-sm"
+    class="!h-10 w-full rounded-xl border border-border bg-muted/40 px-3.5 text-sm sm:w-56"
     disabled={addingUrl}
   />
   <Button kind="secondary" type="submit" disabled={!nzbUrl.trim() || addingUrl}>

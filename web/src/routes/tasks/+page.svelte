@@ -26,6 +26,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { toastError, toastSuccess } from '#lib/toast.js';
   import { api, subscribeEvents } from '#lib/api.js';
+  import { confirmed } from '#lib/actions.js';
   import type { TaskSchedule } from '#lib/types.js';
 
   type TaskResult = { ok: boolean; detail: string; ranAt: string };
@@ -36,6 +37,8 @@
     group: string;
     interval: string;
     manual: boolean;
+    /** Asked before a manual run of a task that changes many items. */
+    confirm?: string;
     run: () => Promise<unknown>;
   };
 
@@ -72,14 +75,14 @@
     { id: 'article_health_check',label: 'Article Health Check', description: 'Probe first NNTP segment of every direct-NZB item. Resets items with expired or missing articles.',group: 'Maintenance',interval: '6h',   manual: false, run: async () => '' },
     { id: 'storage_maintenance',label: 'Storage Maintenance',   description: 'Remove orphaned VFS content, broken media symlinks, and prune the block cache. Runs every 6 h.',   group: 'Maintenance',interval: '6h',   manual: false, run: async () => '' },
     // === Operations (individually-triggered via API) ===
-    { id: 'retry_failed_queue',       label: 'Retry Failed Queue',          description: 'Immediately retry all failed queue items using current fallback policy.',               group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.retryFailedQueue();                    return 'started in background'; } },
+    { id: 'retry_failed_queue',       label: 'Retry Failed Queue',          description: 'Immediately retry all failed queue items using current fallback policy.',               group: 'Operations', interval: '—',    manual: true,  confirm: 'Retry every failed queue item now?', run: async () => { await api.retryFailedQueue();                    return 'started in background'; } },
     { id: 'search_upgrades',          label: 'Search Quality Upgrades',     description: 'Re-search available items whose quality profile allows a better release.',               group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.searchUpgrades();                       return 'started in background'; } },
     { id: 'fill_missing_episodes',    label: 'Fill Missing Episodes',       description: 'Use TMDB episode lists to create library items for episodes not yet tracked.',           group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.fillMissingEpisodes();        return 'started in background'; } },
     { id: 'republish_pending',        label: 'Republish Pending',           description: 'Republish library items with a selected release but no current symlink.',               group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.republishPendingLibrary();               return 'started in background'; } },
-    { id: 'reset_orphaned_available', label: 'Reset Orphaned Available',    description: 'Reset available items with no symlink back to pending for re-search.',                  group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.resetOrphanedAvailableItems();           return 'started in background'; } },
-    { id: 'cache_prune',              label: 'Prune Block Cache',           description: 'Delete oldest decoded articles from the disk cache.',                                   group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.pruneCache();                  return 'started in background'; } },
+    { id: 'reset_orphaned_available', label: 'Reset Orphaned Available',    description: 'Reset available items with no symlink back to pending for re-search.',                  group: 'Operations', interval: '—',    manual: true,  confirm: 'Reset every available item without a symlink back to pending and search it again?', run: async () => { await api.resetOrphanedAvailableItems();           return 'started in background'; } },
+    { id: 'cache_prune',              label: 'Prune Block Cache',           description: 'Delete oldest decoded articles from the disk cache.',                                   group: 'Operations', interval: '—',    manual: true,  confirm: 'Delete the oldest decoded articles from the disk cache?', run: async () => { await api.pruneCache();                  return 'started in background'; } },
     { id: 'backfill_metadata',        label: 'Backfill Metadata',           description: 'Re-enrich movies and TV shows with new TMDB fields.',                                   group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.backfillMetadata();            return 'started in background'; } },
-    { id: 'seerr_push_library',       label: 'Push Library to Seerr',       description: 'Push library items missing from Seerr as new requests.',                               group: 'Operations', interval: '—',    manual: true,  run: async () => { await api.pushMissingToSeerr();          return 'started in background'; } },
+    { id: 'seerr_push_library',       label: 'Push Library to Seerr',       description: 'Push library items missing from Seerr as new requests.',                               group: 'Operations', interval: '—',    manual: true,  confirm: 'Create Seerr requests for every library item missing from Seerr?', run: async () => { await api.pushMissingToSeerr();          return 'started in background'; } },
   ];
 
   async function loadSchedules() {
@@ -94,6 +97,7 @@
 
   /** Runs a task and records its immediate result; for queued background operations this is later overwritten with the real outcome via backgroundResultUpdates. */
   async function runTask(task: TaskDef) {
+    if (task.confirm && !confirmed(task.confirm)) return;
     running = { ...running, [task.id]: true };
     const ranAt = new Date().toISOString();
     try {
@@ -260,14 +264,18 @@
             </Table.Cell>
             <Table.Cell class="align-top text-sm text-muted-foreground">{schedule?.interval ?? task.interval}</Table.Cell>
             <Table.Cell class="align-top">
+              <!-- A manual run's result wins over "Automated": a failed run of an
+                   automated task used to be shown as plain "Automated". -->
               {#if busy}
                 <StatusPill tone="warn">Running</StatusPill>
-              {:else if schedule?.automated}
-                <StatusPill tone="ok">Automated</StatusPill>
               {:else if result?.ok}
                 <StatusPill tone="ok">Success</StatusPill>
               {:else if result && !result.ok}
                 <StatusPill tone="danger">Failed</StatusPill>
+              {:else if schedule?.lastRunState === 'failed' || schedule?.lastRunState === 'error'}
+                <StatusPill tone="danger">Last run failed</StatusPill>
+              {:else if schedule?.automated}
+                <StatusPill tone="ok">Automated</StatusPill>
               {:else}
                 <StatusPill tone="neutral">Idle</StatusPill>
               {/if}

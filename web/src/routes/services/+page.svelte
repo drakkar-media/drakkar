@@ -45,10 +45,6 @@
   let loading = true;
   let probing = false;
 
-  function baseURL() {
-    if (typeof window === 'undefined') return 'http://localhost:8080';
-    return `${window.location.protocol}//${window.location.hostname}:8080`;
-  }
 
   async function load() {
     loading = true;
@@ -99,11 +95,14 @@
     { label: 'Disk cache used', value: fmtBytes(metrics.disk_cache_used_bytes ?? 0), tone: 'neutral' }
   ] : [];
 
+  type ServiceRow = { key: string; label: string; ok: boolean; down?: boolean; detail: string; icon: typeof Server };
+  let serviceCards: ServiceRow[] = [];
   $: serviceCards = !status ? [] : [
     {
       key: 'backend',
       label: 'Backend API',
       ok: status.healthy,
+      down: !status.healthy,
       detail: status.healthy ? 'reachable' : 'unhealthy',
       icon: Server
     },
@@ -111,8 +110,9 @@
       key: `component-${name}`,
       label: name === 'database' ? 'PostgreSQL' : name === 'valkey' ? 'Valkey' : name === 'mount' ? 'rclone mount' : name,
       ok: c.ok,
-      detail: c.ok ? `${c.latencyMs} ms` : (c.error || 'unreachable'),
-      icon: Database
+      down: !c.ok,
+      detail: c.ok ? (name === 'mount' ? (status?.fuseMountPath ?? 'mounted') : `${c.latencyMs} ms`) : (c.error || 'unreachable'),
+      icon: name === 'mount' ? FolderTree : Database
     })),
     {
       key: 'nzbhydra2',
@@ -141,13 +141,6 @@
       ok: status.integrations.tmdb.configured || status.integrations.tvdb.configured,
       detail: `TMDB ${status.integrations.tmdb.configured ? 'ok' : 'off'} · TVDB ${status.integrations.tvdb.configured ? 'ok' : 'off'}`,
       icon: ShieldCheck
-    },
-    {
-      key: 'vfs',
-      label: 'VFS mount',
-      ok: true,
-      detail: status.fuseMountPath,
-      icon: FolderTree
     }
   ];
 
@@ -186,7 +179,7 @@
     {/each}
   </section>
 
-  <Panel title="Connected Services" subtitle="Reference-style readiness view, but bound to Drakkar live data.">
+  <Panel title="Connected Services" subtitle="Reachability and configuration of each dependency.">
     <div slot="actions">
       <StatusPill tone={status.healthy ? 'ok' : 'warn'}>{status.healthy ? 'Healthy' : 'Attention needed'}</StatusPill>
     </div>
@@ -203,12 +196,12 @@
                 <div class="mt-2 text-sm text-muted-foreground">{row.detail}</div>
               </div>
             </div>
-            <span style={row.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
+            <span aria-hidden="true" style={row.ok ? 'color: hsl(var(--status-available))' : 'color: hsl(var(--status-failed))'}>
               <svelte:component this={row.ok ? CheckCircle2 : XCircle} size={18} />
             </span>
           </div>
           <div class="mt-3.5">
-            <StatusPill tone={row.ok ? 'ok' : 'warn'}>{row.ok ? 'Ready' : 'Needs config'}</StatusPill>
+            <StatusPill tone={row.ok ? 'ok' : row.down ? 'danger' : 'warn'}>{row.ok ? 'Ready' : row.down ? 'Down' : 'Not configured'}</StatusPill>
           </div>
         </div>
       {/each}
