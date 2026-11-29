@@ -1542,3 +1542,32 @@ func TestEventBrokerDropsOldestWhenClientIsFull(t *testing.T) {
 		t.Fatalf("expected the two newest events, got %s %s", first, second)
 	}
 }
+
+func TestRedactedSettingsResponseReportsSecretsWithoutValues(t *testing.T) {
+	var cfg config.Settings
+	cfg.NZBHydra2.APIKey = "hydra-secret"
+	cfg.Usenet.Providers = []config.UsenetProvider{{Name: "main", Password: "pw"}}
+	raw, err := json.Marshal(redactedSettingsResponse(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	if strings.Contains(body, "hydra-secret") || strings.Contains(body, `"pw"`) {
+		t.Fatalf("secret leaked: %s", body)
+	}
+	var out struct {
+		SecretsSet map[string]bool `json:"secretsSet"`
+		NZBHydra2  struct {
+			APIKey string `json:"apiKey"`
+		} `json:"nzbhydra2"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.SecretsSet["nzbhydra2.apiKey"] || !out.SecretsSet["usenet.providers.main.password"] || out.SecretsSet["seerr.apiKey"] {
+		t.Fatalf("secretsSet wrong: %v", out.SecretsSet)
+	}
+	if out.NZBHydra2.APIKey != "" {
+		t.Fatal("embedded settings fields missing or not redacted")
+	}
+}

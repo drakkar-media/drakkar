@@ -92,6 +92,11 @@
   let draftBaseline = '';
   $: settingsDirty = !!draft && !!draftBaseline && JSON.stringify(draft) !== draftBaseline;
 
+  // Secrets come back blank; a blank field on save keeps the stored value.
+  function secretPlaceholder(key: string): string {
+    return fullSettings?.secretsSet?.[key] ? 'Configured — leave blank to keep' : 'Not set';
+  }
+
   function discardSettings() {
     if (fullSettings) {
       draft = withDefaults(fullSettings);
@@ -746,7 +751,8 @@
     if (!draft) return;
     setBusy('save-settings', true);
     try {
-      const saved = await api.saveSettings(draft);
+      const { secretsSet: _secretsSet, ...payload } = draft;
+      const saved = await api.saveSettings(payload as FullSettings);
       fullSettings = saved;
       draft = withDefaults(saved);
       draftBaseline = JSON.stringify(draft);
@@ -1078,7 +1084,7 @@
               </label>
               <label class="form-field">
                 <span>API Key</span>
-                <input type="password" bind:value={draft.nzbhydra2.apiKey} placeholder="••••••••" autocomplete="off" />
+                <input type="password" bind:value={draft.nzbhydra2.apiKey} placeholder={secretPlaceholder('nzbhydra2.apiKey')} autocomplete="off" />
               </label>
               <label class="form-field">
                 <span>Search Cache TTL (s)</span>
@@ -1106,7 +1112,7 @@
               </label>
               <label class="form-field">
                 <span>API Key</span>
-                <input type="password" bind:value={draft.seerr.apiKey} placeholder="••••••••" autocomplete="off" />
+                <input type="password" bind:value={draft.seerr.apiKey} placeholder={secretPlaceholder('seerr.apiKey')} autocomplete="off" />
               </label>
             </div>
 
@@ -1169,11 +1175,11 @@
             <div class="form-grid">
               <label class="form-field">
                 <span>TMDB API Key</span>
-                <input type="password" bind:value={draft.metadata.tmdb.apiKey} placeholder="••••••••" autocomplete="off" />
+                <input type="password" bind:value={draft.metadata.tmdb.apiKey} placeholder={secretPlaceholder('metadata.tmdb.apiKey')} autocomplete="off" />
               </label>
               <label class="form-field">
                 <span>TVDB API Key</span>
-                <input type="password" bind:value={draft.metadata.tvdb.apiKey} placeholder="••••••••" autocomplete="off" />
+                <input type="password" bind:value={draft.metadata.tvdb.apiKey} placeholder={secretPlaceholder('metadata.tvdb.apiKey')} autocomplete="off" />
               </label>
             </div>
           </Panel>
@@ -1210,7 +1216,7 @@
                 <div class="form-grid form-grid--compact">
                   <label class="form-field">
                     <span>API Key</span>
-                    <input type="password" bind:value={draft.subtitles.providers[name].apiKey} placeholder="••••••••" autocomplete="off" />
+                    <input type="password" bind:value={draft.subtitles.providers[name].apiKey} placeholder={secretPlaceholder(`subtitles.providers.${name}.apiKey`)} autocomplete="off" />
                   </label>
                   {#if name !== 'subdl'}
                   <label class="form-field">
@@ -1219,7 +1225,7 @@
                   </label>
                   <label class="form-field">
                     <span>Password</span>
-                    <input type="password" bind:value={draft.subtitles.providers[name].password} placeholder="••••••••" autocomplete="off" />
+                    <input type="password" bind:value={draft.subtitles.providers[name].password} placeholder={secretPlaceholder(`subtitles.providers.${name}.password`)} autocomplete="off" />
                   </label>
                   {/if}
                 </div>
@@ -1432,7 +1438,7 @@
                   </label>
                   <label class="form-field">
                     <span>Password</span>
-                    <input type="password" bind:value={p.password} placeholder="••••••••" autocomplete="off" />
+                    <input type="password" bind:value={p.password} placeholder={secretPlaceholder(`usenet.providers.${p.name}.password`)} autocomplete="off" />
                   </label>
                 </div>
                 <div class="provider-edit-footer">
@@ -2730,7 +2736,7 @@
             </label>
             <label class="form-field">
               <span>Password <small class="field-hint-inline">(leave blank to keep existing)</small></span>
-              <input type="password" bind:value={draft.privacy.socks5.password} placeholder="••••••••" autocomplete="off" />
+              <input type="password" bind:value={draft.privacy.socks5.password} placeholder={secretPlaceholder('privacy.socks5.password')} autocomplete="off" />
             </label>
             <label class="form-field">
               <span>Timeout (seconds)</span>
@@ -2921,7 +2927,7 @@
             <label class="form-field">
               <span>X-Plex-Token</span>
               <div class="plex-token-row">
-                <input type="password" bind:value={draft.plex.token} placeholder="••••••••" autocomplete="off" />
+                <input type="password" bind:value={draft.plex.token} placeholder={secretPlaceholder('plex.token')} autocomplete="off" />
                 {#if !plexPin}
                   <Button kind="secondary" on:click={startPlexOAuth}>
                     <ExternalLink size={14} /> Get token with Plex
@@ -2975,7 +2981,7 @@
             </label>
             <label class="form-field">
               <span>API Key</span>
-              <input type="password" bind:value={draft.jellyfin.apiKey} placeholder="••••••••" autocomplete="off" />
+              <input type="password" bind:value={draft.jellyfin.apiKey} placeholder={secretPlaceholder('jellyfin.apiKey')} autocomplete="off" />
             </label>
           </div>
           <div class="actions-row" style="margin-top:16px; gap:10px; justify-content:space-between">

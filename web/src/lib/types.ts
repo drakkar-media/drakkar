@@ -629,6 +629,8 @@ export type UsenetProvider = {
  * empty strings and preserved server-side when an unchanged draft is saved.
  */
 export type FullSettings = {
+  /** Which stored secrets exist; the secret values themselves are never returned. */
+  secretsSet?: Record<string, boolean>;
   database: { host: string; port: number; name: string; username: string; password: string };
   valkey: { host: string; port: number; password: string };
   nzbhydra2: { url: string; apiKey: string; searchCacheTtlSeconds: number; feedCacheTtlSeconds: number; feedMaxResults: number };

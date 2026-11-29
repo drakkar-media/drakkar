@@ -32,7 +32,7 @@ func (d *routerDeps) mountSettingsRoutes(r chi.Router) {
 			respondError(w, http.StatusInternalServerError, err)
 			return
 		}
-		respondJSON(w, http.StatusOK, config.RedactSecrets(cfg))
+		respondJSON(w, http.StatusOK, redactedSettingsResponse(cfg))
 	}))
 	r.Put("/api/settings", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if settingsSvc == nil {
@@ -50,7 +50,7 @@ func (d *routerDeps) mountSettingsRoutes(r chi.Router) {
 			return
 		}
 		publishMutation("settings.update", map[string]any{})
-		respondJSON(w, http.StatusOK, config.RedactSecrets(cfg))
+		respondJSON(w, http.StatusOK, redactedSettingsResponse(cfg))
 	}))
 	r.Get("/api/settings/privacy/status", requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if privacyMgr == nil {
@@ -216,4 +216,14 @@ func (d *routerDeps) mountSettingsRoutes(r chi.Router) {
 		}
 		respondJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
+}
+
+// settingsResponse is the redacted settings plus which secrets are stored.
+type settingsResponse struct {
+	config.Settings
+	SecretsSet map[string]bool `json:"secretsSet"`
+}
+
+func redactedSettingsResponse(cfg config.Settings) settingsResponse {
+	return settingsResponse{Settings: config.RedactSecrets(cfg), SecretsSet: config.SecretsSet(cfg)}
 }

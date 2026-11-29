@@ -829,6 +829,32 @@ func RedactSecrets(cfg Settings) Settings {
 	return redacted
 }
 
+// SecretsSet reports which credentials are stored, keyed like the JSON
+// paths ("nzbhydra2.apiKey", "usenet.providers.<name>.password"), so the UI
+// can say "configured" for a field RedactSecrets sent back blank.
+func SecretsSet(cfg Settings) map[string]bool {
+	set := map[string]bool{
+		"database.password":            cfg.Database.Password != "",
+		"valkey.password":              cfg.Valkey.Password != "",
+		"nzbhydra2.apiKey":             cfg.NZBHydra2.APIKey != "",
+		"seerr.apiKey":                 cfg.Seerr.APIKey != "",
+		"metadata.tmdb.apiKey":         cfg.Metadata.TMDB.APIKey != "",
+		"metadata.tvdb.apiKey":         cfg.Metadata.TVDB.APIKey != "",
+		"plex.token":                   cfg.Plex.Token != "",
+		"jellyfin.apiKey":              cfg.Jellyfin.APIKey != "",
+		"privacy.socks5.password":      cfg.Privacy.SOCKS5.Password != "",
+		"privacy.wireguard.configText": cfg.Privacy.WireGuard.ConfigText != "",
+	}
+	for _, p := range cfg.Usenet.Providers {
+		set["usenet.providers."+p.Name+".password"] = p.Password != ""
+	}
+	for name, auth := range cfg.Subtitles.Providers {
+		set["subtitles.providers."+name+".apiKey"] = auth.APIKey != ""
+		set["subtitles.providers."+name+".password"] = auth.Password != ""
+	}
+	return set
+}
+
 // MergeSecrets fills any blank credential field in incoming with the
 // matching value from current, so leaving a password/apiKey field untouched
 // in the settings UI (which now receives "" from RedactSecrets) doesn't wipe
