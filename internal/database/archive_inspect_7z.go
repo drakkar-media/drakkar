@@ -61,11 +61,18 @@ func buildImportedArchiveReader(ctx context.Context, volumes []ImportedArchiveVo
 	volumeSizes := make(map[int]int64, len(volumes))
 	var totalSize int64
 	for _, volume := range volumes {
-		file, ok := fileByName[volume.Path]
-		if !ok {
+		if _, ok := fileByName[volume.Path]; !ok {
 			return nil, nil, 0, errArchiveHeadersInvalid
 		}
-		actualSize, _ := importedFileActualSize(ctx, file, fetcher)
+	}
+	// Measure every volume's size in parallel (one last-article fetch each).
+	measured := make([]int64, len(volumes))
+	parallelEach(ctx, len(volumes), archiveInspectParallelism, func(i int) {
+		measured[i], _ = importedFileActualSize(ctx, fileByName[volumes[i].Path], fetcher)
+	})
+	for vi, volume := range volumes {
+		file := fileByName[volume.Path]
+		actualSize := measured[vi]
 		if actualSize < 0 || totalSize > math.MaxInt64-actualSize {
 			return nil, nil, 0, errArchiveHeadersInvalid
 		}

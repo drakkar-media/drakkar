@@ -192,13 +192,21 @@ func inspectRARArchive(ctx context.Context, archive *ImportedArchive, fileByName
 	if !ok {
 		return errArchiveHeadersInvalid
 	}
-	volumeSizes := make(map[int]int64, len(archive.Volumes))
 	for _, volume := range archive.Volumes {
-		file, ok := fileByName[volume.Path]
-		if !ok {
+		if _, ok := fileByName[volume.Path]; !ok {
 			return errArchiveHeadersInvalid
 		}
-		volumeSizes[volume.VolumeIndex] = importedFileEffectiveSize(ctx, file, fetcher)
+	}
+	// Each volume's size needs a live fetch of its last article; doing them
+	// one after another made a 100-volume set take ~100 round trips in a row
+	// and run into the per-archive inspection timeout.
+	sizes := make([]int64, len(archive.Volumes))
+	parallelEach(ctx, len(archive.Volumes), archiveInspectParallelism, func(i int) {
+		sizes[i] = importedFileEffectiveSize(ctx, fileByName[archive.Volumes[i].Path], fetcher)
+	})
+	volumeSizes := make(map[int]int64, len(archive.Volumes))
+	for i, volume := range archive.Volumes {
+		volumeSizes[volume.VolumeIndex] = sizes[i]
 	}
 
 	entries, err := inspectRARWithRetries(ctx, first, fetcher, archivePassword)
@@ -245,12 +253,24 @@ func inspectRARArchive(ctx context.Context, archive *ImportedArchive, fileByName
 	copy(legacyEntries, entries)
 	assignArchiveRanges(legacyEntries, volumeSizes, volumeDataOffsets)
 
-	for _, volume := range archive.Volumes {
+	// Continuation volume headers are read in parallel; results are then
+	// combined in volume order exactly as the sequential loop did.
+	type partResult struct {
+		entries []ImportedArchiveEntry
+		err     error
+	}
+	parts := make([]partResult, len(archive.Volumes))
+	parallelEach(ctx, len(archive.Volumes), archiveInspectParallelism, func(i int) {
+		if archive.Volumes[i].VolumeIndex == 0 {
+			return
+		}
+		parts[i].entries, parts[i].err = inspectRARWithRetries(ctx, fileByName[archive.Volumes[i].Path], fetcher, archivePassword)
+	})
+	for vi, volume := range archive.Volumes {
 		if volume.VolumeIndex == 0 {
 			continue
 		}
-		file := fileByName[volume.Path]
-		partEntries, partErr := inspectRARWithRetries(ctx, file, fetcher, archivePassword)
+		partEntries, partErr := parts[vi].entries, parts[vi].err
 		if partErr != nil {
 			if errors.Is(partErr, errArchiveHeadersInvalid) || errors.Is(partErr, errArchiveVideoNotFound) {
 				continue
@@ -1389,4 +1409,27 @@ func isPlayableArchiveEntry(name string) bool {
 	default:
 		return false
 	}
+}
+
+// archiveInspectParallelism bounds concurrent article fetches while
+// inspecting one archive (matches fetchContinuationOffsets).
+const archiveInspectParallelism = 8
+
+// parallelEach runs fn(0..n-1) with at most limit running at once and
+// returns when all have finished. fn must write only its own index's slot.
+func parallelEach(ctx context.Context, n, limit int, fn func(i int)) {
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	_ = ctx // every index runs: fn handles cancellation (falls back to estimates)
+	for i := 0; i < n; i++ {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			defer observability.Recover("archive-inspect-volume")
+			fn(i)
+		}(i)
+	}
+	wg.Wait()
 }
