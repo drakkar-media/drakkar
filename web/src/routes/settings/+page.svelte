@@ -16,7 +16,7 @@
    * `fullSettings` — otherwise an unrelated background event would silently
    * discard whatever the operator was mid-editing.
    */
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Wrench from '@lucide/svelte/icons/wrench';
@@ -87,6 +87,17 @@
   let status: Status | null = null;
   let fullSettings: FullSettings | null = null;
   let draft: FullSettings | null = null;
+  // JSON of the draft as last loaded or saved; the draft is dirty while it
+  // differs. One save bar saves every changed section together.
+  let draftBaseline = '';
+  $: settingsDirty = !!draft && !!draftBaseline && JSON.stringify(draft) !== draftBaseline;
+
+  function discardSettings() {
+    if (fullSettings) {
+      draft = withDefaults(fullSettings);
+      draftBaseline = JSON.stringify(draft);
+    }
+  }
   let loading = true;
   let busy: Record<string, boolean> = {};
   function isBusy(key: string): boolean {
@@ -617,6 +628,49 @@
     window.history.replaceState({}, '', url);
   }
 
+  // Fills fields older settings files may lack, so the form always has
+  // something to bind to.
+  function withDefaults(fs: FullSettings): FullSettings {
+    const d = cloneSettings(fs);
+    // Apply frontend defaults for fields that may be absent from older settings.json
+    if (d && !d.indexer) {
+      d.indexer = { tvRssSyncIntervalMinutes: 15, movieRssSyncIntervalMinutes: 30, minimumAgeMinutes: 0, retentionDays: 0, maximumSizeMB: 0, searchDelayMs: 2000, backgroundSearchWorkers: 12, releaseGraceHours: 12 };
+    } else if (d?.indexer) {
+      if (!d.indexer.backgroundSearchWorkers) {
+        d.indexer.backgroundSearchWorkers = 12;
+      }
+      if (d.indexer.releaseGraceHours === undefined) {
+        d.indexer.releaseGraceHours = 12;
+      }
+    }
+    if (d && !d.jellyfin) {
+      d.jellyfin = { url: '', apiKey: '' };
+    }
+    if (d && !d.notifications) {
+      d.notifications = { discordWebhookUrl: '', genericWebhookUrl: '', onGrab: false, onAvailable: true, onFailed: false };
+    }
+    if (d && !d.privacy) {
+      d.privacy = {
+        mode: 'direct',
+        socks5: { host: '', port: 1080, username: '', password: '', timeoutSeconds: 15 },
+        wireguard: { configText: '', timeoutSeconds: 15 },
+        excludedIndexers: [],
+        syncNzbHydra2Proxy: false
+      };
+    } else if (d?.privacy) {
+      if (!d.privacy.excludedIndexers) {
+        // Older/partial settings.json (or an omitempty gap server-side) can
+        // omit this array entirely -- treated as undefined/null here would
+        // throw on the .join() call in the Privacy Routing tab.
+        d.privacy.excludedIndexers = [];
+      }
+      if (d.privacy.syncNzbHydra2Proxy === undefined) {
+        d.privacy.syncNzbHydra2Proxy = false;
+      }
+    }
+    return d;
+  }
+
   function cloneSettings(s: FullSettings): FullSettings {
     return JSON.parse(JSON.stringify(s));
   }
@@ -650,46 +704,10 @@
       // settings form the moment an unrelated background event fired (e.g.
       // a cache prune or someone else's library search completing). Only
       // replace `draft` when there's nothing unsaved to lose.
-      const hasUnsavedEdits = !!draft && !!fullSettings && JSON.stringify(draft) !== JSON.stringify(fullSettings);
       fullSettings = fs;
-      if (!hasUnsavedEdits) {
-        draft = cloneSettings(fs);
-        // Apply frontend defaults for fields that may be absent from older settings.json
-        if (draft && !draft.indexer) {
-          draft.indexer = { tvRssSyncIntervalMinutes: 15, movieRssSyncIntervalMinutes: 30, minimumAgeMinutes: 0, retentionDays: 0, maximumSizeMB: 0, searchDelayMs: 2000, backgroundSearchWorkers: 12, releaseGraceHours: 12 };
-        } else if (draft?.indexer) {
-          if (!draft.indexer.backgroundSearchWorkers) {
-            draft.indexer.backgroundSearchWorkers = 12;
-          }
-          if (draft.indexer.releaseGraceHours === undefined) {
-            draft.indexer.releaseGraceHours = 12;
-          }
-        }
-        if (draft && !draft.jellyfin) {
-          draft.jellyfin = { url: '', apiKey: '' };
-        }
-        if (draft && !draft.notifications) {
-          draft.notifications = { discordWebhookUrl: '', genericWebhookUrl: '', onGrab: false, onAvailable: true, onFailed: false };
-        }
-        if (draft && !draft.privacy) {
-          draft.privacy = {
-            mode: 'direct',
-            socks5: { host: '', port: 1080, username: '', password: '', timeoutSeconds: 15 },
-            wireguard: { configText: '', timeoutSeconds: 15 },
-            excludedIndexers: [],
-            syncNzbHydra2Proxy: false
-          };
-        } else if (draft?.privacy) {
-          if (!draft.privacy.excludedIndexers) {
-            // Older/partial settings.json (or an omitempty gap server-side) can
-            // omit this array entirely -- treated as undefined/null here would
-            // throw on the .join() call in the Privacy Routing tab.
-            draft.privacy.excludedIndexers = [];
-          }
-          if (draft.privacy.syncNzbHydra2Proxy === undefined) {
-            draft.privacy.syncNzbHydra2Proxy = false;
-          }
-        }
+      if (!settingsDirty) {
+        draft = withDefaults(fs);
+        draftBaseline = JSON.stringify(draft);
       }
       try {
         privacyStatus = await api.getPrivacyStatus();
@@ -730,7 +748,8 @@
     try {
       const saved = await api.saveSettings(draft);
       fullSettings = saved;
-      draft = cloneSettings(saved);
+      draft = withDefaults(saved);
+      draftBaseline = JSON.stringify(draft);
       toastSuccess('Settings saved');
       api.getPrivacyStatus().then((s) => (privacyStatus = s)).catch(() => {});
     } catch (e) {
@@ -963,7 +982,15 @@
     }
   }
 
+  beforeNavigate((nav) => {
+    if (settingsDirty && nav.to?.url.pathname !== '/settings' && !confirm('You have unsaved settings. Leave without saving?')) {
+      nav.cancel();
+    }
+  });
+
   onMount(() => {
+    const warnUnsaved = (e: BeforeUnloadEvent) => { if (settingsDirty) e.preventDefault(); };
+    window.addEventListener('beforeunload', warnUnsaved);
     setActiveTab(readTabFromURL());
     void loadAll();
     void loadCustomFormats();
@@ -998,6 +1025,7 @@
       if (document.visibilityState === 'visible') void loadAll();
     }, 30000);
     return () => {
+      window.removeEventListener('beforeunload', warnUnsaved);
       window.clearInterval(timer);
       window.clearInterval(plexPollInterval);
       unsub();
@@ -1349,12 +1377,6 @@
           </Panel>
         </div>
 
-        <div class="actions-row">
-          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-            <Save size={16} />
-            Save Integrations
-          </Button>
-        </div>
       {:else}
         <div class="empty">Loading settings…</div>
       {/if}
@@ -1470,12 +1492,6 @@
           </button>
         </Panel>
 
-        <div class="actions-row">
-          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-            <Save size={16} />
-            Save Providers
-          </Button>
-        </div>
       {:else}
         <div class="empty">Loading settings…</div>
       {/if}
@@ -1527,11 +1543,6 @@
             </label>
           </div>
         </Panel>
-        <div class="settings-actions">
-          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-            <Save size={14} /> {isBusy('save-settings') ? 'Saving…' : 'Save Indexer Settings'}
-          </Button>
-        </div>
       {/if}
 
       <Panel title="Indexer Reliability" subtitle="Grabs and failed releases (broken, incomplete or fake content) per indexer over the last 30 days. Indexers below 85% success are ranked down automatically, on top of any policy below.">
@@ -2669,12 +2680,6 @@
             </label>
           </div>
         </div>
-        <div class="divider"></div>
-        <div class="editor-actions">
-          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-            <Save size={15} /> {isBusy('save-settings') ? 'Saving…' : 'Save Notifications'}
-          </Button>
-        </div>
       </Panel>
       {/if}
 
@@ -2894,12 +2899,6 @@
           <p class="field-hint">NZB downloads from these indexers always use a direct connection, regardless of the routing mode above — useful for a private/trusted indexer.</p>
         </div>
 
-        <div class="divider"></div>
-        <div class="editor-actions">
-          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-            <Save size={15} /> {isBusy('save-settings') ? 'Saving…' : 'Save Privacy Settings'}
-          </Button>
-        </div>
       </Panel>
       {/if}
 
@@ -2938,7 +2937,7 @@
           </div>
           <div class="actions-row" style="margin-top:16px; gap:10px; justify-content:space-between">
             <div style="display:flex;gap:10px">
-              <Button kind="secondary" on:click={async () => {
+              <Button kind="secondary" title={settingsDirty ? 'Save your changes first: the test uses saved settings' : undefined} on:click={async () => {
                 setBusy('plex-test', true);
                 try {
                   const r = await api.plexTest();
@@ -2946,7 +2945,7 @@
                   else toastError(r.error ?? 'Plex connection failed');
                 } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
                 finally { setBusy('plex-test', false); }
-              }} disabled={isBusy('plex-test')}>
+              }} disabled={settingsDirty || isBusy('plex-test')}>
                 <Wrench size={16} /> Test Connection
               </Button>
               <Button kind="secondary" on:click={async () => {
@@ -2958,9 +2957,6 @@
                 <RefreshCw size={16} /> Refresh Libraries
               </Button>
             </div>
-            <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-              <Save size={16} /> Save Plex Settings
-            </Button>
           </div>
         </Panel>
 
@@ -2977,7 +2973,7 @@
           </div>
           <div class="actions-row" style="margin-top:16px; gap:10px; justify-content:space-between">
             <div style="display:flex;gap:10px">
-              <Button kind="secondary" on:click={async () => {
+              <Button kind="secondary" title={settingsDirty ? 'Save your changes first: the test uses saved settings' : undefined} on:click={async () => {
                 setBusy('jellyfin-test', true);
                 try {
                   const r = await api.jellyfinTest();
@@ -2985,7 +2981,7 @@
                   else toastError(r.error ?? 'Jellyfin connection failed');
                 } catch (e) { toastError(e instanceof Error ? e.message : String(e)); }
                 finally { setBusy('jellyfin-test', false); }
-              }} disabled={isBusy('jellyfin-test')}>
+              }} disabled={settingsDirty || isBusy('jellyfin-test')}>
                 <Wrench size={16} /> Test Connection
               </Button>
               <Button kind="secondary" on:click={async () => {
@@ -2997,9 +2993,6 @@
                 <RefreshCw size={16} /> Refresh Libraries
               </Button>
             </div>
-            <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
-              <Save size={16} /> Save Jellyfin Settings
-            </Button>
           </div>
         </Panel>
       {:else}
@@ -3102,6 +3095,18 @@
       </div>
     {/if}
 
+
+    {#if settingsDirty}
+      <div class="sticky bottom-20 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:bottom-4" role="region" aria-label="Unsaved settings">
+        <span class="text-sm font-medium">You have unsaved changes</span>
+        <div class="flex gap-2">
+          <Button kind="ghost" on:click={discardSettings} disabled={isBusy('save-settings')}>Discard</Button>
+          <Button kind="primary" on:click={saveSettings} disabled={isBusy('save-settings')}>
+            <Save size={15} /> {isBusy('save-settings') ? 'Saving…' : 'Save changes'}
+          </Button>
+        </div>
+      </div>
+    {/if}
   </div>
 </div>
 
