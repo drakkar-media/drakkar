@@ -234,8 +234,9 @@ func countSegments(document *Document) int {
 // file's total size from its segments' decoded offsets.
 func importedFiles(document *Document) []database.ImportedNZBFile {
 	out := make([]database.ImportedNZBFile, 0, len(document.Files))
-	for _, file := range document.Files {
+	for i, file := range document.Files {
 		entry := database.ImportedNZBFile{
+			StoreIndex:    i,
 			FileName:      ParseSubjectFilename(file.Subject),
 			Subject:       file.Subject,
 			Poster:        file.Poster,

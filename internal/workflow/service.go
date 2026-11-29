@@ -4636,12 +4636,9 @@ func (s *Service) retrySelectedReleaseFromStoredNZB(ctx context.Context, current
 	if err != nil {
 		return s.promoteNextAfterFailureDepth(ctx, current, err.Error(), depth)
 	}
-	imported, err := nzb.BuildImportedNZB(doc.FileName, doc.XML, fmt.Sprintf("selected-release:%d:stored", current.SelectedReleaseID), doc.ExternalURL)
+	imported, err := nzb.ImportStoredDocument(doc, fmt.Sprintf("selected-release:%d:stored", current.SelectedReleaseID))
 	if err != nil {
 		return s.promoteNextAfterFailureDepth(ctx, current, err.Error(), depth)
-	}
-	if imported.ArchivePassword == "" {
-		imported.ArchivePassword = doc.ArchivePassword
 	}
 	return s.importSelectedRelease(ctx, current, imported, depth)
 }

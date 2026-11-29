@@ -1,6 +1,7 @@
 package database
 
 import (
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -2388,23 +2389,30 @@ func (db *DB) GetLatestSelectedReleaseSummaryByLibraryItem(ctx context.Context, 
 //     been stored yet, since callers surface this message directly.
 func (db *DB) GetStoredNZBDocument(ctx context.Context, selectedReleaseID int64) (StoredNZBDocument, error) {
 	var item StoredNZBDocument
+	var storeBlob []byte
 	err := db.SQL.QueryRowContext(ctx, `
 		select
 			selected_release_id,
 			coalesce(file_name, ''),
 			coalesce(external_url, ''),
 			xml,
-			coalesce(archive_password, '')
+			coalesce(archive_password, ''),
+			store
 		from nzb_documents
 		where selected_release_id = $1
 		order by id desc
 		limit 1`, selectedReleaseID,
-	).Scan(&item.SelectedReleaseID, &item.FileName, &item.ExternalURL, &item.XML, &item.ArchivePassword)
+	).Scan(&item.SelectedReleaseID, &item.FileName, &item.ExternalURL, &item.XML, &item.ArchivePassword, &storeBlob)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return StoredNZBDocument{}, fmt.Errorf("selected release %d has no stored nzb document", selectedReleaseID)
 		}
 		return StoredNZBDocument{}, err
+	}
+	if storeBlob != nil {
+		if item.Store, err = nzbstore.Decode(storeBlob); err != nil {
+			return StoredNZBDocument{}, fmt.Errorf("selected release %d: %w", selectedReleaseID, err)
+		}
 	}
 	if item.XML, err = decompressNZBXML(item.XML); err != nil {
 		return StoredNZBDocument{}, err

@@ -71,6 +71,13 @@ type DB struct {
 	vfCache     *vfLRU
 	vfLoads     singleflight.Group
 
+	// storeCache holds decoded nzbstore documents keyed by nzb_documents.id
+	// (immutable: a re-import creates a new document id), byte-bounded;
+	// storeLoads collapses concurrent loads of the same document.
+	storeCacheOnce sync.Once
+	storeCache     *storeLRU
+	storeLoads     singleflight.Group
+
 	// catalogAmbiguity is an immutable first-word index used by release
 	// searches. Reads are lock-free after the first build; catalogAmbiguityMu
 	// serializes rebuilds and invalidation after movie/show metadata changes.

@@ -857,12 +857,15 @@ func (db *DB) queryVFEntry(ctx context.Context, virtualFileID int64) (*cachedVF,
 	var rarSalt, rarIV []byte
 	var rarLg2Count sql.NullInt32
 	var archivePassword sql.NullString
+	var nzbDocumentID sql.NullInt64
+	var storeIndex sql.NullInt32
 
 	err := db.SQL.QueryRowContext(ctx, `
 		SELECT vf.file_name, vf.reader_kind, vf.inline_bytes, vf.size_bytes,
 		       vf.nzb_file_id, vf.segment_byte_offset,
 		       nf.message_ids_packed,
 		       COALESCE(nf.message_ids::text, '{}'),
+		       nf.nzb_document_id, nf.store_file_index,
 		       COALESCE(nf.decoded_segment_size, 0),
 		       COALESCE(nf.last_decoded_size, 0),
 		       vf.rar_encryption_salt, vf.rar_encryption_iv, vf.rar_encryption_lg2_count,
@@ -872,7 +875,7 @@ func (db *DB) queryVFEntry(ctx context.Context, virtualFileID int64) (*cachedVF,
 		LEFT JOIN nzb_documents nd ON nd.id = nf.nzb_document_id
 		WHERE vf.id = $1`, virtualFileID,
 	).Scan(&entry.name, &entry.readerKind, &entry.inlineData, &entry.size,
-		&nzbFileID, &segByteOffset, &messageIDsPacked, &messageIDsRaw, &decodedSegSize, &lastDecSize,
+		&nzbFileID, &segByteOffset, &messageIDsPacked, &messageIDsRaw, &nzbDocumentID, &storeIndex, &decodedSegSize, &lastDecSize,
 		&rarSalt, &rarIV, &rarLg2Count, &archivePassword)
 	if err != nil {
 		return nil, err
@@ -903,7 +906,13 @@ func (db *DB) queryVFEntry(ctx context.Context, virtualFileID int64) (*cachedVF,
 		if messageIDsRaw != nil {
 			legacyRaw = *messageIDsRaw
 		}
-		msgIDs, err := unpackMessageIDs(messageIDsPacked, legacyRaw)
+		var resolver messageIDResolver
+		if nzbDocumentID.Valid && storeIndex.Valid {
+			if resolver, err = db.messageIDResolver(ctx, nzbDocumentID.Int64); err != nil {
+				return nil, err
+			}
+		}
+		msgIDs, err := resolver.file(storeIndex, messageIDsPacked, legacyRaw)
 		if err != nil {
 			return nil, err
 		}
@@ -1079,40 +1088,60 @@ func (db *DB) loadStoredRarSpansUncorrected(ctx context.Context, virtualFileID i
 		SELECT nf.subject, nf.message_ids_packed, COALESCE(nf.message_ids::text, '{}'),
 		       COALESCE(nf.decoded_segment_size, 0),
 		       COALESCE(nf.last_decoded_size, 0),
-		       COALESCE(nf.file_size_bytes, 0)
+		       COALESCE(nf.file_size_bytes, 0),
+		       nf.nzb_document_id, nf.store_file_index
 		FROM nzb_files nf
 		JOIN nzb_documents nd ON nd.id = nf.nzb_document_id
 		WHERE nd.selected_release_id = $1`, selectedReleaseID)
 	if err != nil {
 		return nil, err
 	}
-	defer sourceRows.Close()
+	type sourceRow struct {
+		subject    string
+		packed     []byte
+		raw        string
+		docID      int64
+		storeIndex sql.NullInt32
+		source     storedRarNZBSource
+	}
+	// Collect first, resolve message-IDs after the rows are closed: the
+	// resolver may load a document's store with its own query.
+	var collected []sourceRow
+	for sourceRows.Next() {
+		var r sourceRow
+		if err := sourceRows.Scan(&r.subject, &r.packed, &r.raw, &r.source.DecodedSegmentSize, &r.source.LastDecodedSize, &r.source.FileSizeBytes, &r.docID, &r.storeIndex); err != nil {
+			sourceRows.Close()
+			return nil, err
+		}
+		collected = append(collected, r)
+	}
+	if err := sourceRows.Err(); err != nil {
+		sourceRows.Close()
+		return nil, err
+	}
+	sourceRows.Close()
 
 	sources := make(map[string]storedRarNZBSource)
-	for sourceRows.Next() {
-		var (
-			subject          string
-			messageIDsPacked []byte
-			messageIDsRaw    string
-			source           storedRarNZBSource
-		)
-		if err := sourceRows.Scan(&subject, &messageIDsPacked, &messageIDsRaw, &source.DecodedSegmentSize, &source.LastDecodedSize, &source.FileSizeBytes); err != nil {
+	resolvers := make(map[int64]messageIDResolver)
+	for _, r := range collected {
+		resolver, ok := resolvers[r.docID]
+		if !ok && r.storeIndex.Valid {
+			if resolver, err = db.messageIDResolver(ctx, r.docID); err != nil {
+				return nil, err
+			}
+			resolvers[r.docID] = resolver
+		}
+		source := r.source
+		if source.MessageIDs, err = resolver.file(r.storeIndex, r.packed, r.raw); err != nil {
 			return nil, err
 		}
-		source.MessageIDs, err = unpackMessageIDs(messageIDsPacked, messageIDsRaw)
-		if err != nil {
-			return nil, err
-		}
-		name := strings.ToLower(filepath.Base(strings.TrimSpace(parseNZBSubjectFilename(subject))))
+		name := strings.ToLower(filepath.Base(strings.TrimSpace(parseNZBSubjectFilename(r.subject))))
 		if name == "" {
-			name = strings.ToLower(filepath.Base(strings.TrimSpace(subject)))
+			name = strings.ToLower(filepath.Base(strings.TrimSpace(r.subject)))
 		}
 		if name != "" {
 			sources[name] = source
 		}
-	}
-	if err := sourceRows.Err(); err != nil {
-		return nil, err
 	}
 	if len(ranges) > 0 {
 		startVolumePath = ranges[0].VolumePath

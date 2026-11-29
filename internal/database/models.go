@@ -100,6 +100,9 @@ type SabHistoryItem struct {
 // ImportedNZBFile is one file entry within an ImportedNZB, with its yEnc
 // segments in order.
 type ImportedNZBFile struct {
+	// StoreIndex is this file's position in the NZB (and its store), which
+	// survives the ignore-pattern filtering that drops other files.
+	StoreIndex    int
 	FileName      string
 	Subject       string
 	Poster        string
@@ -477,6 +480,9 @@ type StoredNZBDocument struct {
 	FileName          string
 	ExternalURL       string
 	XML               []byte
+	// Store is the decoded nzbstore document when the row has one; callers
+	// re-import from it (nzb.BuildImportedNZBFromStore) instead of the XML.
+	Store *nzbstore.Store
 	// ArchivePassword is the password resolved at import time. A password
 	// taken from the NZB's name is not inside the XML, so a re-import from
 	// the stored document must fall back to this.

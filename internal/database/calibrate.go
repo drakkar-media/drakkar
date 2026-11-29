@@ -66,11 +66,16 @@ const maxTrustedDirectNZBShrinkPercent = 10
 // both reachable is a reasonable reachability signal without walking every
 // file in between.
 func (db *DB) loadNZBFirstLastSegmentPairs(ctx context.Context, nzbDocumentID int64) ([]segmentPair, error) {
+	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.SQL.QueryContext(ctx, `
 		SELECT
 		    nf.subject,
 		    nf.message_ids_packed,
-		    coalesce(nf.message_ids::text, '{}')
+		    coalesce(nf.message_ids::text, '{}'),
+		    nf.store_file_index
 		FROM nzb_files nf
 		WHERE nf.nzb_document_id = $1
 		  AND (
@@ -87,13 +92,14 @@ func (db *DB) loadNZBFirstLastSegmentPairs(ctx context.Context, nzbDocumentID in
 		var subject string
 		var packed []byte
 		var raw string
-		if err := rows.Scan(&subject, &packed, &raw); err != nil {
+		var storeIndex sql.NullInt32
+		if err := rows.Scan(&subject, &packed, &raw, &storeIndex); err != nil {
 			return nil, err
 		}
 		if !shouldValidateNZBSubject(subject) {
 			continue
 		}
-		ids, err := unpackMessageIDs(packed, raw)
+		ids, err := resolver.file(storeIndex, packed, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -244,8 +250,12 @@ func (db *DB) loadNZBInteriorSampleSegments(ctx context.Context, nzbDocumentID i
 	if maxSamples <= 0 {
 		return nil, nil
 	}
+	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.SQL.QueryContext(ctx, `
-		SELECT nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}')
+		SELECT nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}'), nf.store_file_index
 		FROM nzb_files nf
 		WHERE nf.nzb_document_id = $1
 		  AND (
@@ -262,7 +272,8 @@ func (db *DB) loadNZBInteriorSampleSegments(ctx context.Context, nzbDocumentID i
 	for rows.Next() {
 		var subject, idsRaw string
 		var packed []byte
-		if err := rows.Scan(&subject, &packed, &idsRaw); err != nil {
+		var storeIndex sql.NullInt32
+		if err := rows.Scan(&subject, &packed, &idsRaw, &storeIndex); err != nil {
 			return nil, err
 		}
 		if !shouldValidateNZBSubject(subject) {
@@ -272,7 +283,7 @@ func (db *DB) loadNZBInteriorSampleSegments(ctx context.Context, nzbDocumentID i
 		if qualifyingFiles > 1 {
 			continue // keep scanning to detect multi-file, but stop collecting
 		}
-		messageIDs, err = unpackMessageIDs(packed, idsRaw)
+		messageIDs, err = resolver.file(storeIndex, packed, idsRaw)
 		if err != nil {
 			return nil, err
 		}
@@ -584,12 +595,17 @@ func (db *DB) CalibrateNZBOffsets(ctx context.Context, nzbDocumentID int64) erro
 		return nil
 	}
 
+	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
+	if err != nil {
+		return err
+	}
 	rows, err := db.SQL.QueryContext(ctx, `
 		SELECT nf.id,
 		       nf.message_ids_packed,
 		       coalesce(nf.message_ids::text, '{}'),
 		       nf.decoded_segment_size,
-		       nf.last_decoded_size
+		       nf.last_decoded_size,
+		       nf.store_file_index
 		FROM nzb_files nf
 		WHERE nf.nzb_document_id = $1
 		  AND nf.calibrated_at IS NULL
@@ -614,10 +630,11 @@ func (db *DB) CalibrateNZBOffsets(ctx context.Context, nzbDocumentID int64) erro
 		var f fileInfo
 		var packed []byte
 		var raw string
-		if err := rows.Scan(&f.id, &packed, &raw, &f.estFirstSize, &f.estLastSize); err != nil {
+		var storeIndex sql.NullInt32
+		if err := rows.Scan(&f.id, &packed, &raw, &f.estFirstSize, &f.estLastSize, &storeIndex); err != nil {
 			return err
 		}
-		ids, err := unpackMessageIDs(packed, raw)
+		ids, err := resolver.file(storeIndex, packed, raw)
 		if err != nil {
 			return err
 		}
@@ -844,8 +861,12 @@ func (db *DB) ListPublishedDirectNzbSegments(ctx context.Context) ([]PublishedDi
 	rows, err := db.SQL.QueryContext(ctx, `
 		SELECT
 		    sp.library_item_id,
-		    nf.message_ids_packed,
-		    coalesce(nf.message_ids::text, '{}'),
+		    nf.first_message_id,
+		    -- Only rows without first_message_id need the legacy array; the
+		    -- CASE keeps Postgres from detoasting every file's full ID list
+		    -- (gigabytes across the library) just to read its first entry.
+		    CASE WHEN nf.first_message_id = '' THEN nf.message_ids_packed END,
+		    CASE WHEN nf.first_message_id = '' THEN coalesce(nf.message_ids::text, '{}') ELSE '{}' END,
 		    coalesce(qi.selected_release_id, 0)
 		FROM symlink_publications sp
 		JOIN virtual_files vf ON vf.id = sp.virtual_file_id
@@ -865,22 +886,26 @@ func (db *DB) ListPublishedDirectNzbSegments(ctx context.Context) ([]PublishedDi
 	seen := make(map[int64]struct{})
 	for rows.Next() {
 		var s PublishedDirectNzbSegment
+		var first string
 		var packed []byte
 		var raw string
-		if err := rows.Scan(&s.LibraryItemID, &packed, &raw, &s.SelectedReleaseID); err != nil {
+		if err := rows.Scan(&s.LibraryItemID, &first, &packed, &raw, &s.SelectedReleaseID); err != nil {
 			return nil, err
 		}
 		if _, ok := seen[s.LibraryItemID]; ok {
 			continue
 		}
-		ids, err := unpackMessageIDs(packed, raw)
-		if err != nil {
-			return nil, err
+		if first == "" {
+			ids, err := unpackMessageIDs(packed, raw)
+			if err != nil {
+				return nil, err
+			}
+			if len(ids) == 0 {
+				continue
+			}
+			first = ids[0]
 		}
-		if len(ids) == 0 {
-			continue
-		}
-		s.FirstMsgID = ids[0]
+		s.FirstMsgID = first
 		out = append(out, s)
 		seen[s.LibraryItemID] = struct{}{}
 	}
@@ -897,8 +922,12 @@ const fullSegmentCheckConcurrency = 4
 // matters for playback (same subject filter as the first/last check), in
 // file then segment order.
 func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64) ([]string, error) {
+	resolver, err := db.messageIDResolver(ctx, nzbDocumentID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.SQL.QueryContext(ctx, `
-		SELECT nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}')
+		SELECT nf.subject, nf.message_ids_packed, coalesce(nf.message_ids::text, '{}'), nf.store_file_index
 		FROM nzb_files nf
 		WHERE nf.nzb_document_id = $1
 		ORDER BY nf.id ASC`, nzbDocumentID)
@@ -911,13 +940,14 @@ func (db *DB) loadNZBAllSegmentIDs(ctx context.Context, nzbDocumentID int64) ([]
 		var subject string
 		var packed []byte
 		var raw string
-		if err := rows.Scan(&subject, &packed, &raw); err != nil {
+		var storeIndex sql.NullInt32
+		if err := rows.Scan(&subject, &packed, &raw, &storeIndex); err != nil {
 			return nil, err
 		}
 		if !shouldValidateNZBSubject(subject) {
 			continue
 		}
-		ids, err := unpackMessageIDs(packed, raw)
+		ids, err := resolver.file(storeIndex, packed, raw)
 		if err != nil {
 			return nil, err
 		}

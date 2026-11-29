@@ -1,6 +1,9 @@
 package nzb
 
-import "github.com/drakkar-media/drakkar/internal/nzbstore"
+import (
+	"github.com/drakkar-media/drakkar/internal/database"
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
+)
 
 // StoreFromDocument converts a parsed (finalized) document into a store,
 // keeping file order, segment order, head metadata and groups.
@@ -47,4 +50,24 @@ func DocumentFromStore(s *nzbstore.Store) *Document {
 	}
 	finalizeDocument(doc)
 	return doc
+}
+
+// ImportStoredDocument re-imports a stored NZB document (retry, repair):
+// from its store when it has one, otherwise from its XML. The stored
+// archive password fills in when the document itself carries none (a
+// password taken from the NZB's name is not inside the document).
+func ImportStoredDocument(doc database.StoredNZBDocument, idempotencyKey string) (database.ImportedNZB, error) {
+	var imported database.ImportedNZB
+	if doc.Store != nil {
+		imported = BuildImportedNZBFromStore(doc.FileName, doc.Store, idempotencyKey, doc.ExternalURL)
+	} else {
+		var err error
+		if imported, err = BuildImportedNZB(doc.FileName, doc.XML, idempotencyKey, doc.ExternalURL); err != nil {
+			return database.ImportedNZB{}, err
+		}
+	}
+	if imported.ArchivePassword == "" {
+		imported.ArchivePassword = doc.ArchivePassword
+	}
+	return imported, nil
 }

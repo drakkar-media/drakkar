@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/drakkar-media/drakkar/internal/nzbstore"
 	"path/filepath"
 	"strings"
 	"time"
@@ -135,7 +136,10 @@ func scanQueueSnapshot(row queueSnapshotScanner) (QueueSnapshot, error) {
 // given, with no reordering opportunity. Confirmed empirically against the
 // real database too (5 trials, 10 deliberately-shuffled-key rows, exact
 // input order back every time) before relying on it here.
-func insertImportedFiles(ctx context.Context, tx *sql.Tx, selectedReleaseID, nzbDocumentID int64, files []ImportedNZBFile) (map[string]importedFileSegments, error) {
+//
+// hasStore reports whether the document row was written with a store, in
+// which case each row records its file's StoreIndex.
+func insertImportedFiles(ctx context.Context, tx *sql.Tx, selectedReleaseID, nzbDocumentID int64, files []ImportedNZBFile, hasStore bool) (map[string]importedFileSegments, error) {
 	fileSegments := make(map[string]importedFileSegments, len(files))
 	if len(files) == 0 {
 		return fileSegments, nil
@@ -153,21 +157,31 @@ func insertImportedFiles(ctx context.Context, tx *sql.Tx, selectedReleaseID, nzb
 			msgIDs[j] = s.MessageID
 		}
 		decSegSize, lastDecSize := segmentSizes(file.Segments)
+		var firstID, lastID string
+		if len(msgIDs) > 0 {
+			firstID, lastID = msgIDs[0], msgIDs[len(msgIDs)-1]
+		}
+		var storeIndex any
+		if hasStore {
+			storeIndex = file.StoreIndex
+		}
 		base := len(args)
 		valueTuples[i] = fmt.Sprintf(
-			"($%d::bigint,$%d::text,$%d::text,$%d::timestamptz,$%d::bigint,$%d::text[],$%d::int,$%d::bigint,$%d::bigint)",
-			base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9,
+			"($%d::bigint,$%d::text,$%d::text,$%d::timestamptz,$%d::bigint,$%d::text[],$%d::int,$%d::bigint,$%d::bigint,$%d::int,$%d::text,$%d::text)",
+			base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10, base+11, base+12,
 		)
 		args = append(args,
 			nzbDocumentID, file.Subject, file.Poster, postedAt, file.FileSizeBytes,
 			pgTextArray(msgIDs), len(msgIDs), decSegSize, lastDecSize,
+			storeIndex, firstID, lastID,
 		)
 	}
 	rows, err := tx.QueryContext(ctx, `
 		insert into nzb_files (
 			nzb_document_id, subject, poster, posted_at, file_size_bytes,
 			message_ids, message_id_count,
-			decoded_segment_size, last_decoded_size
+			decoded_segment_size, last_decoded_size,
+			store_file_index, first_message_id, last_message_id
 		)
 		values `+strings.Join(valueTuples, ",")+`
 		returning id`,
@@ -301,6 +315,10 @@ func (db *DB) CreateImportedNZB(ctx context.Context, imported ImportedNZB) (Queu
 // push imports use the flag to ensure only the winning concurrent request
 // starts the asynchronous publish chain.
 func (db *DB) CreateImportedNZBIfAbsent(ctx context.Context, imported ImportedNZB) (QueueSnapshot, bool, error) {
+	storeBlob, docXML, err := documentPayload(imported)
+	if err != nil {
+		return QueueSnapshot{}, false, err
+	}
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	tx, err := db.SQL.BeginTx(ctx, nil)
@@ -367,15 +385,15 @@ func (db *DB) CreateImportedNZBIfAbsent(ctx context.Context, imported ImportedNZ
 
 	var nzbDocumentID int64
 	if err = tx.QueryRowContext(ctx, `
-		insert into nzb_documents (selected_release_id, file_name, xml, archive_password)
-		values ($1, $2, $3, $4)
-		returning id`, selectedReleaseID, imported.FileName, compressNZBXML(imported.XML),
-		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""},
+		insert into nzb_documents (selected_release_id, file_name, xml, archive_password, store)
+		values ($1, $2, $3, $4, $5)
+		returning id`, selectedReleaseID, imported.FileName, compressNZBXML(docXML),
+		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""}, storeBlob,
 	).Scan(&nzbDocumentID); err != nil {
 		return QueueSnapshot{}, false, err
 	}
 
-	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files)
+	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files, storeBlob != nil)
 	if err != nil {
 		return QueueSnapshot{}, false, err
 	}
@@ -414,6 +432,10 @@ func (db *DB) CreateImportedNZBIfAbsent(ctx context.Context, imported ImportedNZ
 // reuses the given library item instead of creating a new one, and upserts
 // its queue_items row instead of inserting a fresh one.
 func (db *DB) AttachImportedNZBToLibraryItem(ctx context.Context, libraryItemID int64, imported ImportedNZB) (QueueSnapshot, error) {
+	storeBlob, docXML, err := documentPayload(imported)
+	if err != nil {
+		return QueueSnapshot{}, err
+	}
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	tx, err := db.SQL.BeginTx(ctx, nil)
@@ -470,15 +492,15 @@ func (db *DB) AttachImportedNZBToLibraryItem(ctx context.Context, libraryItemID 
 
 	var nzbDocumentID int64
 	if err = tx.QueryRowContext(ctx, `
-		insert into nzb_documents (selected_release_id, file_name, xml, archive_password)
-		values ($1, $2, $3, $4)
-		returning id`, selectedReleaseID, imported.FileName, compressNZBXML(imported.XML),
-		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""},
+		insert into nzb_documents (selected_release_id, file_name, xml, archive_password, store)
+		values ($1, $2, $3, $4, $5)
+		returning id`, selectedReleaseID, imported.FileName, compressNZBXML(docXML),
+		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""}, storeBlob,
 	).Scan(&nzbDocumentID); err != nil {
 		return QueueSnapshot{}, err
 	}
 
-	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files)
+	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files, storeBlob != nil)
 	if err != nil {
 		return QueueSnapshot{}, err
 	}
@@ -536,6 +558,10 @@ func (db *DB) AttachImportedNZBToLibraryItem(ctx context.Context, libraryItemID 
 // virtual_files/archives/nzb_documents rows first, then moves the queue item
 // back to the indexing state.
 func (db *DB) ImportSelectedReleaseNZB(ctx context.Context, selectedReleaseID int64, imported ImportedNZB) (QueueSnapshot, error) {
+	storeBlob, docXML, err := documentPayload(imported)
+	if err != nil {
+		return QueueSnapshot{}, err
+	}
 	imported = db.applyImportPolicies(ctx, imported)
 	imported.Archives = inspectImportedArchives(ctx, imported.Archives, imported.Files, db.SegmentFetcher, imported.ArchivePassword)
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -583,15 +609,15 @@ func (db *DB) ImportSelectedReleaseNZB(ctx context.Context, selectedReleaseID in
 
 	var nzbDocumentID int64
 	if err = tx.QueryRowContext(ctx, `
-		insert into nzb_documents (selected_release_id, external_url, file_name, xml, archive_password)
-		values ($1, $2, $3, $4, $5)
-		returning id`, selectedReleaseID, imported.ExternalURL, imported.FileName, compressNZBXML(imported.XML),
-		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""},
+		insert into nzb_documents (selected_release_id, external_url, file_name, xml, archive_password, store)
+		values ($1, $2, $3, $4, $5, $6)
+		returning id`, selectedReleaseID, imported.ExternalURL, imported.FileName, compressNZBXML(docXML),
+		sql.NullString{String: imported.ArchivePassword, Valid: imported.ArchivePassword != ""}, storeBlob,
 	).Scan(&nzbDocumentID); err != nil {
 		return QueueSnapshot{}, err
 	}
 
-	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files)
+	fileSegments, err := insertImportedFiles(ctx, tx, selectedReleaseID, nzbDocumentID, imported.Files, storeBlob != nil)
 	if err != nil {
 		return QueueSnapshot{}, err
 	}
@@ -1262,4 +1288,23 @@ func (db *DB) DismissSabItems(ctx context.Context, libraryItemIDs []int64) error
 		WHERE library_item_id IN (%s)`, strings.Join(placeholders, ","))
 	_, err := db.SQL.ExecContext(ctx, query, args...)
 	return err
+}
+
+// documentPayload encodes imported's store and returns the XML to keep
+// alongside it. While the legacy xml column is still written (so an older
+// build can read new rows), a store-only import gets its XML rebuilt from
+// the store.
+func documentPayload(imported ImportedNZB) (storeBlob, xml []byte, err error) {
+	xml = imported.XML
+	if imported.Store == nil {
+		return nil, xml, nil
+	}
+	storeBlob, err = nzbstore.Encode(imported.Store)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode nzb store: %w", err)
+	}
+	if len(xml) == 0 {
+		xml = imported.Store.ToXML()
+	}
+	return storeBlob, xml, nil
 }

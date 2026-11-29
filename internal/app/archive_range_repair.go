@@ -94,12 +94,9 @@ func repairArchiveRangeCandidate(ctx context.Context, db *database.DB, publicati
 	if err != nil {
 		return false, err
 	}
-	imported, err := nzb.BuildImportedNZB(doc.FileName, doc.XML, fmt.Sprintf("archive-range-repair:%d", selectedReleaseID), doc.ExternalURL)
+	imported, err := nzb.ImportStoredDocument(doc, fmt.Sprintf("archive-range-repair:%d", selectedReleaseID))
 	if err != nil {
 		return false, err
-	}
-	if imported.ArchivePassword == "" {
-		imported.ArchivePassword = doc.ArchivePassword
 	}
 	snapshot, err := db.ImportSelectedReleaseNZB(ctx, selectedReleaseID, imported)
 	if err != nil {
