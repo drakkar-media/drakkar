@@ -1,8 +1,11 @@
 package observability
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -86,3 +89,29 @@ type redactedError struct {
 
 func (e redactedError) Error() string { return e.msg }
 func (e redactedError) Unwrap() error { return e.err }
+
+// secretInLogLine matches a credential-bearing query parameter inside any
+// URL that ends up in a log line, including JSON-escaped "&" (&).
+var secretInLogLine = regexp.MustCompile(`(?i)((?:[?&]|\\u0026)(?:api[_-]?key|apikey|token|access[_-]?token|x-plex-token|password|pass|secret|auth|r)=)[^&\s"'\\]+`)
+
+// RedactLogLine replaces credential values in any URL query inside line.
+// It is the safety net behind the per-call-site RedactURL: a raw URL in an
+// error (e.g. `Get "https://indexer/api?apikey=..."`) used to reach the log
+// whenever a call site forgot to redact it.
+func RedactLogLine(line []byte) []byte {
+	if !bytes.Contains(line, []byte("=")) {
+		return line
+	}
+	return secretInLogLine.ReplaceAll(line, []byte("${1}REDACTED"))
+}
+
+// RedactingWriter wraps w so every log line written through it is passed
+// through RedactLogLine first.
+type RedactingWriter struct{ W io.Writer }
+
+func (r RedactingWriter) Write(p []byte) (int, error) {
+	if _, err := r.W.Write(RedactLogLine(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}

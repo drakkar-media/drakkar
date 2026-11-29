@@ -146,6 +146,9 @@ func refreshPlexPathWithRetry(ctx context.Context, client *plex.Client, sectionK
 // api.Status, shared between the periodic status refresh and the HTTP
 // status endpoint so a request never blocks on recomputing it. Safe for
 // concurrent use.
+// processingErrorLogThrottle rate-limits the workqueue's per-item error line.
+var processingErrorLogThrottle = observability.NewThrottle(5 * time.Minute)
+
 type runtimeStatus struct {
 	mu     sync.RWMutex
 	status api.Status
@@ -896,7 +899,11 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 			jobCtx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 			defer cancel()
 			if err := workflowSvc.ProcessLibraryItem(jobCtx, libraryItemID); err != nil {
-				logger.Error().Err(err).Int64("libraryItemId", libraryItemID).Msg("workqueue: processing error (see above for details)")
+				// Throttled per error text: the cause was already logged by
+				// ProcessLibraryItem, and an outage repeats it for every item.
+				if ok, suppressed := processingErrorLogThrottle.Allow(err.Error()); ok {
+					logger.Error().Err(err).Int64("libraryItemId", libraryItemID).Int("suppressedSinceLast", suppressed).Msg("workqueue: processing error (see above for details)")
+				}
 			}
 		}); err != nil && err != context.Canceled {
 			logger.Error().Err(err).Msg("workqueue: worker stopped unexpectedly")

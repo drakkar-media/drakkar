@@ -70,7 +70,7 @@ func NewWithFile(w io.Writer, level Level, logsDir string) zerolog.Logger {
 	// below a no-op for it. Leaving it unset means the effective level
 	// always tracks the global level, so it can be changed at runtime
 	// (see SetGlobalLevel) without restarting the process.
-	logger := zerolog.New(out).With().Timestamp().Str("service", "drakkar").Logger()
+	logger := zerolog.New(RedactingWriter{W: out}).With().Timestamp().Str("service", "drakkar").Logger()
 	return logger
 }
 

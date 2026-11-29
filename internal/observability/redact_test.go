@@ -33,3 +33,14 @@ func TestRedactURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactLogLine(t *testing.T) {
+	in := `{"err":"Get \"https://indexer.example/api?t=search&apikey=s3cr3t&q=x\": timeout","url":"http://h/x?token=abc&ok=1"}`
+	out := string(RedactLogLine([]byte(in)))
+	if strings.Contains(out, "s3cr3t") || strings.Contains(out, "abc&") {
+		t.Fatalf("secrets left in %s", out)
+	}
+	if !strings.Contains(out, "q=x") || !strings.Contains(out, "ok=1") || !strings.Contains(out, "t=search") {
+		t.Fatalf("non-secret params must survive: %s", out)
+	}
+}

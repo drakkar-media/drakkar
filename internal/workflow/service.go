@@ -2939,12 +2939,18 @@ func (s *Service) searchLibraryOnceWithMode(ctx context.Context, libraryItemID i
 	}
 	if selectedReleaseID == nil && len(combinedCandidates) == 0 && lastSearchErr != nil {
 		reason := classifySearchFailureReason(lastSearchErr)
-		s.logger.Warn().
-			Int64("libraryItemId", libraryItemID).
-			Str("title", input.Title).
-			Str("reason", reason).
-			Err(lastSearchErr).
-			Msg("workqueue: search failed — indexer unreachable, nothing to blocklist")
+		// One line per failure reason per window: during an indexer outage
+		// this fired for every item on every pass (hundreds of thousands of
+		// identical lines), rotating every useful line out of the log.
+		if ok, suppressed := searchFailureLogThrottle.Allow(reason); ok {
+			s.logger.Warn().
+				Int64("libraryItemId", libraryItemID).
+				Str("title", input.Title).
+				Str("reason", reason).
+				Int("suppressedSinceLast", suppressed).
+				Err(lastSearchErr).
+				Msg("workqueue: search failed — indexer unreachable, nothing to blocklist")
+		}
 		if markErr := s.repo.MarkLibrarySearchFailed(ctx, libraryItemID, reason); markErr != nil {
 			return SearchResult{}, markErr
 		}
@@ -6289,6 +6295,9 @@ func (s *Service) PrioritizeTVShowMissing(ctx context.Context, tvShowID int64) (
 	}
 	return result, nil
 }
+
+// searchFailureLogThrottle rate-limits the "indexer unreachable" warning.
+var searchFailureLogThrottle = observability.NewThrottle(5 * time.Minute)
 
 // ManualSearchItem is one result from a free-text Hydra search.
 type ManualSearchItem struct {
