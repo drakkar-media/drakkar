@@ -336,7 +336,18 @@ type Status struct {
 	MemoryHotCacheBytes  int64          `json:"memoryHotCacheBytes"`
 	NZBUploadLimitBytes  int64          `json:"nzbUploadLimitBytes"`
 	BackgroundQueueDepth int            `json:"backgroundQueueDepth"`
-	requestSecurity      auth.RequestSecurityConfig
+	// Components holds the latest readiness probe per dependency
+	// ("database", "valkey"); empty until the first probe has run.
+	Components      map[string]ComponentHealth `json:"components,omitempty"`
+	requestSecurity auth.RequestSecurityConfig
+}
+
+// ComponentHealth is one dependency's latest readiness probe result.
+type ComponentHealth struct {
+	OK        bool      `json:"ok"`
+	Error     string    `json:"error,omitempty"`
+	LatencyMs int64     `json:"latencyMs"`
+	CheckedAt time.Time `json:"checkedAt"`
 }
 
 // Integrations reports the enabled/configured state of every external
@@ -503,7 +514,17 @@ func Router(status StatusService, queue QueueService, workflowSvc WorkflowServic
 			frontend.Handler().ServeHTTP(w, r)
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"service": "drakkar", "healthy": status.Status().Healthy})
+		// A real readiness answer: 503 when a hard dependency (Postgres,
+		// Valkey) failed its last probe, so the container healthcheck and
+		// depends_on: service_healthy mean something. It used to be a
+		// constant 200 that only proved the HTTP server was up.
+		st := status.Status()
+		code := http.StatusOK
+		if !st.Healthy {
+			code = http.StatusServiceUnavailable
+			w.Header().Set("Retry-After", "15")
+		}
+		respondJSON(w, code, map[string]any{"service": "drakkar", "healthy": st.Healthy, "components": st.Components})
 	})
 	r.Get("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, status.Status())

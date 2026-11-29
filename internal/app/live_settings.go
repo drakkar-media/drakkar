@@ -527,7 +527,9 @@ func (c *liveSettingsController) ApplySettings(ctx context.Context, cfg config.S
 	}
 	if c.status != nil {
 		current := c.status.Status()
-		c.status.SetStatus(api.StatusFromConfig(c.rt, cfg, c.startedAt, current.Healthy))
+		next := api.StatusFromConfig(c.rt, cfg, c.startedAt, current.Healthy)
+		next.Components = current.Components
+		c.status.SetStatus(next)
 	}
 	return nil
 }

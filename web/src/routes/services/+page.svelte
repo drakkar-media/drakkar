@@ -107,6 +107,13 @@
       detail: status.healthy ? 'reachable' : 'unhealthy',
       icon: Server
     },
+    ...Object.entries(status.components ?? {}).map(([name, c]) => ({
+      key: `component-${name}`,
+      label: name === 'database' ? 'PostgreSQL' : name === 'valkey' ? 'Valkey' : name,
+      ok: c.ok,
+      detail: c.ok ? `${c.latencyMs} ms` : (c.error || 'unreachable'),
+      icon: Database
+    })),
     {
       key: 'nzbhydra2',
       label: 'NZBHydra2',

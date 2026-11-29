@@ -119,10 +119,14 @@ export type Integrations = {
   subtitleProviders: Record<string, IntegrationStatus>;
 };
 
+export type ComponentHealth = { ok: boolean; error?: string; latencyMs: number; checkedAt: string };
+
 export type Status = {
   service: string;
   version: string;
   healthy: boolean;
+  /** Latest readiness probe per hard dependency (database, valkey). */
+  components?: Record<string, ComponentHealth>;
   startedAt: string;
   settings: Record<string, unknown>;
   integrations: Integrations;

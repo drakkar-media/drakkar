@@ -306,6 +306,14 @@ type taskScheduleStatusService struct {
 	movieRssSyncIntervalMinutes int
 }
 
+// SetHealth records the latest readiness probe results.
+func (s *runtimeStatus) SetHealth(healthy bool, components map[string]api.ComponentHealth) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status.Healthy = healthy
+	s.status.Components = components
+}
+
 // Status returns the most recently stored api.Status snapshot.
 func (s *runtimeStatus) Status() api.Status {
 	s.mu.RLock()
@@ -526,6 +534,10 @@ func Run(ctx context.Context, logger zerolog.Logger) error {
 
 	startedAt := time.Now().UTC()
 	statusSvc := &runtimeStatus{status: api.StatusFromConfig(rt, cfg, startedAt, true)}
+	go runReadinessProbe(ctx, statusSvc, map[string]func(context.Context) error{
+		"database": db.SQL.PingContext,
+		"valkey":   func(ctx context.Context) error { return valkey.Ping(ctx).Err() },
+	}, readinessProbeInterval)
 	queueSvc := queue.NewService(db, nzb.NewImporter(rt.StagingNZBPath, rt.NZBUploadLimitBytes))
 	seerrClient := seerr.NewClient(cfg.Seerr)
 	hydraClient := hydra.NewClient(cfg.NZBHydra2)
