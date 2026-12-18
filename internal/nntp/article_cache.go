@@ -422,8 +422,13 @@ func classifyCacheableError(err error) (time.Duration, bool) {
 	if err == nil {
 		return 0, false
 	}
+	// A tripped breaker means the provider was never asked, so it says
+	// nothing about this article. The breaker itself already short-circuits
+	// for its own (seconds-long) cooldown; caching it here as a 30s "miss"
+	// kept the article unreadable long after the breaker had recovered and
+	// answered every playback retry with "article not found".
 	if errors.Is(err, ErrProviderCircuitOpen) {
-		return throttleTTL, true
+		return 0, false
 	}
 	if errors.Is(err, ErrArticleMissing) {
 		return missingArticleTTL, true

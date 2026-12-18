@@ -171,7 +171,10 @@ func (s *FallbackSource) StatMany(ctx context.Context, ids []string, priority st
 				}
 			}
 		}
-		if failures > 0 {
+		if ctx.Err() != nil {
+			// Cancelled by the caller: the failures are ours, not the
+			// provider's (see FallbackSource.BodyPriority).
+		} else if failures > 0 {
 			s.breaker.RecordFailure(name, got[firstNonMissing(got)])
 		} else {
 			s.breaker.RecordSuccess(name)

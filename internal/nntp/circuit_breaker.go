@@ -107,6 +107,13 @@ func (b *providerCircuitBreaker) RecordFailure(name string, err error) {
 		st = &breakerState{cooldown: breakerBaseCooldown}
 		b.state[name] = st
 	}
+	if now.Before(st.disabledUntil) {
+		// Already open: these are requests that were in flight when it
+		// tripped, finishing during the cooldown -- the same burst, not new
+		// evidence. Counting them re-tripped the breaker once per failure,
+		// doubling 3s to the 30s cap within a single second.
+		return
+	}
 	if !st.lastFailureAt.IsZero() && now.Sub(st.lastFailureAt) > failureWindow {
 		// Gap since the last failure was long enough that this isn't a
 		// continuation of the same burst — start counting fresh.

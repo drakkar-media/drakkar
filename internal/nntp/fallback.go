@@ -140,10 +140,14 @@ func (s *FallbackSource) BodyPriority(ctx context.Context, messageID string, pri
 				s.breaker.RecordSuccess(name)
 				return body, nil
 			}
-			s.breaker.RecordFailure(name, err)
+			// The caller giving up (seek, closed stream, replaced read-ahead
+			// window) interrupts the connection, which surfaces as "i/o
+			// timeout": that is not provider trouble and must not count
+			// toward tripping the breaker.
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			s.breaker.RecordFailure(name, err)
 			if ttl, cacheable := classifyCacheableError(err); cacheable && ttl == missingArticleTTL {
 				conclusivelyMissing[name] = true
 			}
@@ -188,10 +192,10 @@ func (s *FallbackSource) StatPriority(ctx context.Context, messageID string, pri
 				s.breaker.RecordSuccess(name)
 				return nil
 			}
-			s.breaker.RecordFailure(name, err)
-			if ctx.Err() != nil {
+			if ctx.Err() != nil { // see BodyPriority
 				return ctx.Err()
 			}
+			s.breaker.RecordFailure(name, err)
 			if ttl, cacheable := classifyCacheableError(err); cacheable && ttl == missingArticleTTL {
 				conclusivelyMissing[name] = true
 			}
