@@ -20,7 +20,7 @@ func startFakeNNTP(t testing.TB, latency time.Duration, n int) (*nntpserver.Serv
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Close() })
-	srv.Latency = latency
+	srv.SetLatency(latency)
 	ids := make([]string, n)
 	for i := range ids {
 		ids[i] = "<seg" + strconv.Itoa(i) + "@fake>"

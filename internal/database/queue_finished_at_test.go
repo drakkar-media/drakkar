@@ -18,7 +18,9 @@ func TestQueueFinishedAtOnlyMovesOnStateChange(t *testing.T) {
 	if err := db.SQL.QueryRowContext(ctx, `insert into library_items (media_type, title) values ('movie', $1) returning id`, title).Scan(&libID); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, libID) })
+	t.Cleanup(func() {
+		_, _ = db.SQL.ExecContext(context.Background(), `delete from library_items where id = $1`, libID)
+	})
 	if err := db.SQL.QueryRowContext(ctx, `insert into queue_items (library_item_id, state, idempotency_key) values ($1, 'searching', $2) returning id`, libID, title).Scan(&qID); err != nil {
 		t.Fatal(err)
 	}

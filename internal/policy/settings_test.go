@@ -182,8 +182,8 @@ func TestMergeSettings(t *testing.T) {
 	t.Run("non-empty scalar fields override", func(t *testing.T) {
 		base := DefaultSettings()
 		override := Settings{
-			BlocklistTTLDays:     7,
-			FailNzbWithoutVideo:  true,
+			BlocklistTTLDays:    7,
+			FailNzbWithoutVideo: true,
 		}
 		merged := mergeSettings(base, override)
 		if merged.BlocklistTTLDays != 7 {

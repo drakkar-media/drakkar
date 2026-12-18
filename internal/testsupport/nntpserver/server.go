@@ -18,10 +18,9 @@ import (
 type Server struct {
 	ln net.Listener
 
-	// Latency is a simulated network round trip: it is paid once per burst
-	// of commands the client sent together (once per command without
-	// pipelining, once per batch with it).
-	Latency time.Duration
+	// latency is a simulated network round trip (see SetLatency). Atomic
+	// because serve goroutines read it while a test may still be setting it.
+	latency atomic.Int64
 
 	mu       sync.Mutex
 	articles map[string][]byte // message-id (with brackets) -> raw yEnc body
@@ -68,6 +67,11 @@ func (s *Server) SetMissing(messageID string) {
 	s.mu.Unlock()
 }
 
+// SetLatency sets a simulated network round trip: it is paid once per burst
+// of commands the client sent together (once per command without
+// pipelining, once per batch with it).
+func (s *Server) SetLatency(d time.Duration) { s.latency.Store(int64(d)) }
+
 // Close stops the server and waits for its connections to finish.
 func (s *Server) Close() error {
 	err := s.ln.Close()
@@ -101,8 +105,8 @@ func (s *Server) serve(c net.Conn) {
 	w := bufio.NewWriter(c)
 	fresh := true // first reply after a flush starts a new round trip
 	reply := func(lines ...string) {
-		if fresh && s.Latency > 0 {
-			time.Sleep(s.Latency)
+		if d := time.Duration(s.latency.Load()); fresh && d > 0 {
+			time.Sleep(d)
 		}
 		fresh = false
 		for _, l := range lines {

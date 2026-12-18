@@ -26,30 +26,60 @@ func (s *orderedSource) Body(ctx context.Context, messageID string) ([]byte, err
 	return []byte(messageID), nil
 }
 
+// gatedSource is orderedSource whose "low-1" fetch blocks until release is
+// closed, so a test controls exactly what is queued while the worker is busy.
+type gatedSource struct {
+	orderedSource
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *gatedSource) Body(ctx context.Context, messageID string) ([]byte, error) {
+	s.mu.Lock()
+	s.order = append(s.order, messageID)
+	s.mu.Unlock()
+	if messageID == "low-1" {
+		close(s.started)
+		<-s.release
+	}
+	return []byte(messageID), nil
+}
+
 func TestScheduledSourcePrioritizesHighQueue(t *testing.T) {
-	src := &orderedSource{wait: 20 * time.Millisecond}
+	// Deterministic rather than sleep-timed (the sleep version failed about
+	// 1 run in 10): low-1 holds the only worker until low-2 and high-1 are
+	// both provably queued, then the worker must take high-1 first.
+	src := &gatedSource{started: make(chan struct{}), release: make(chan struct{})}
 	scheduler := NewScheduledSource(context.Background(), src, 1, 8)
 
 	done := make(chan struct{}, 3)
-	go func() {
-		_, _ = scheduler.BodyPriority(context.Background(), "low-1", stream.PriorityBackground)
+	fetch := func(id string, p stream.FetchPriority) {
+		_, _ = scheduler.BodyPriority(context.Background(), id, p)
 		done <- struct{}{}
-	}()
-	time.Sleep(5 * time.Millisecond)
-	go func() {
-		_, _ = scheduler.BodyPriority(context.Background(), "low-2", stream.PriorityBackground)
-		done <- struct{}{}
-	}()
-	time.Sleep(5 * time.Millisecond)
-	go func() {
-		_, _ = scheduler.BodyPriority(context.Background(), "high-1", stream.PriorityInteractive)
-		done <- struct{}{}
-	}()
+	}
+	go fetch("low-1", stream.PriorityBackground)
+	<-src.started
+	go fetch("low-2", stream.PriorityBackground)
+	go fetch("high-1", stream.PriorityInteractive)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		hi, _, lo := scheduler.QueueDepths()
+		if hi >= 1 && lo >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("requests never queued: interactive=%d background=%d", hi, lo)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(src.release)
 
 	for i := 0; i < 3; i++ {
 		<-done
 	}
 
+	src.mu.Lock()
+	defer src.mu.Unlock()
 	if len(src.order) != 3 {
 		t.Fatalf("unexpected order %#v", src.order)
 	}

@@ -18,6 +18,7 @@ import (
 func TestCancelledFetchesDoNotTripBreakerOrCacheMisses(t *testing.T) {
 	srv, ids := startFakeNNTP(t, 300*time.Millisecond, 1)
 	pool := fakePool(t, srv, 64)
+	defer pool.Close() // else idle sessions keep the fake server's Close waiting
 	fallback := NewFallbackSource([]NamedArticleSource{{Name: "fake", Source: pool}}, 0)
 	cached := NewCachedFallbackSource(fallback)
 
